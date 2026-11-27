@@ -1,0 +1,310 @@
+import Database from 'better-sqlite3';
+import {
+  checkPayment,
+  clearPendingCash,
+  findMatchingPayees,
+  getBreakdown,
+  getDb,
+  getPendingCash,
+  getTotalSpent,
+  getUserState,
+  incrementSttFailures,
+  insertPayment,
+  resetSttFailures,
+  setPendingCash,
+  setUserLanguage,
+  updateUserContext,
+} from '../db';
+import { getTemplates } from '../i18n/templates';
+import { Language } from '../i18n/types';
+import { formatIsoDate, parseUserMessage } from '../nlu';
+import { defaultSttRouter, SttRouter } from '../stt';
+import { SttError, SttProviderName } from '../stt/types';
+
+export interface IncomingTextRequest {
+  userId: string;
+  text: string;
+  preferredLanguage?: Language;
+  detectedLanguageHint?: Language;
+  db?: Database.Database;
+}
+
+export interface IncomingAudioRequest {
+  userId: string;
+  audioBuffer: Buffer;
+  mimeType: string;
+  filename?: string;
+  preferredLanguage?: Language;
+  sttRouter?: SttRouter;
+  db?: Database.Database;
+}
+
+export interface BotReply {
+  reply: string;
+  language: Language;
+  transcript?: string;
+  sttProvider?: SttProviderName;
+  detectedLanguage?: Language;
+}
+
+const VOICE_NOT_CONFIGURED_REPLIES: Record<Language, string> = {
+  en: "Voice isn't set up yet, please send text.",
+  hi: 'आवाज़ की सुविधा अभी चालू नहीं है, कृपया लिखकर भेजें।',
+  mr: 'आवाजाची सुविधा अजून सुरू नाही, कृपया टाइप करून पाठवा.',
+  ml: 'വോയ്സ് സൗകര്യം ഇതുവരെ സജ്ജമാക്കിയിട്ടില്ല, ദയവായി ടെക്സ്റ്റ് അയക്കൂ.',
+};
+
+const AUDIO_TOO_LONG_REPLIES: Record<Language, string> = {
+  en: 'That voice note is too long. Please send a shorter message (under 30 seconds).',
+  hi: 'यह वॉइस नोट बहुत लंबा है। कृपया 30 सेकंड से छोटा संदेश भेजें।',
+  mr: 'हा व्हॉइस मेसेज खूप मोठा आहे. कृपया 30 सेकंदांपेक्षा छोटा संदेश पाठवा.',
+  ml: 'ഈ വോയ്സ് സന്ദേശം വളരെ വലുതാണ്. ദയവായി 30 സെക്കൻഡിൽ താഴെയുള്ള ചെറിയ സന്ദേശം അയക്കൂ.',
+};
+
+const STT_FAILED_REPLIES: Record<Language, string> = {
+  en: "I couldn't hear that clearly. Please repeat or send a text message.",
+  hi: 'मुझे ठीक से सुनाई नहीं दिया। कृपया फिर से बोलें या लिखकर भेजें।',
+  mr: 'मला नीट ऐकू आले नाही. कृपया पुन्हा बोला किंवा टाइप करून पाठवा.',
+  ml: 'എനിക്ക് വ്യക്തമായി കേൾക്കാൻ കഴിഞ്ഞില്ല. ദയവായി വീണ്ടും പറയൂ അല്ലെങ്കിൽ ടെക്സ്റ്റ് അയക്കൂ.',
+};
+
+function resolveReplyLanguage(
+  detectedScript: Language | null,
+  savedLang: Language,
+  explicitFallback?: Language,
+  detectedHint?: Language
+): Language {
+  if (detectedScript === 'ml') {
+    return 'ml';
+  }
+  if (detectedScript === 'hi') {
+    return savedLang === 'mr' ? 'mr' : 'hi';
+  }
+  if (detectedScript === 'en') {
+    return 'en';
+  }
+  return detectedHint ?? explicitFallback ?? savedLang;
+}
+
+/**
+ * Shared text-message entrypoint used by both the web simulator and WhatsApp webhook.
+ */
+export async function handleIncomingTextMessage(
+  input: IncomingTextRequest
+): Promise<BotReply> {
+  const db = input.db ?? getDb();
+  const userState = getUserState(db, input.userId);
+  const trimmed = input.text.trim();
+
+  if (!trimmed) {
+    const lang = input.preferredLanguage ?? userState.preferred_language;
+    return {
+      reply: getTemplates(lang).emptyInput(),
+      language: lang,
+    };
+  }
+
+  const parsed = await parseUserMessage(trimmed);
+
+  // Language switch command
+  if (parsed.intent === 'change_language' && parsed.targetLanguage) {
+    setUserLanguage(db, input.userId, parsed.targetLanguage);
+    resetSttFailures(db, input.userId);
+    const tpl = getTemplates(parsed.targetLanguage);
+    return {
+      reply: tpl.languageChanged(parsed.targetLanguage),
+      language: parsed.targetLanguage,
+    };
+  }
+
+  const lang = resolveReplyLanguage(
+    parsed.detectedScriptLanguage,
+    userState.preferred_language,
+    input.preferredLanguage,
+    input.detectedLanguageHint
+  );
+  const tpl = getTemplates(lang);
+
+  // Pending cash confirmation flow
+  const pending = getPendingCash(db, input.userId);
+  if (pending) {
+    if (parsed.intent === 'confirm_yes') {
+      insertPayment(db, {
+        amount: pending.amount,
+        payee: pending.payee,
+        method: 'cash',
+        date: pending.date,
+        source: 'voice',
+        confirmed: 1,
+      });
+      clearPendingCash(db, input.userId);
+      resetSttFailures(db, input.userId);
+      return {
+        reply: tpl.cashSaved(pending.amount, pending.payee),
+        language: lang,
+      };
+    }
+    if (parsed.intent === 'confirm_no') {
+      clearPendingCash(db, input.userId);
+      resetSttFailures(db, input.userId);
+      return {
+        reply: tpl.cashDiscarded(),
+        language: lang,
+      };
+    }
+  }
+
+  if (parsed.intent === 'log_cash') {
+    if (parsed.amount !== null && parsed.payee !== null) {
+      const date = parsed.dateRange?.from ?? formatIsoDate(new Date());
+      const dateLabel = parsed.dateRange?.label ?? 'today';
+      setPendingCash(db, input.userId, {
+        amount: parsed.amount,
+        payee: parsed.payee,
+        date,
+      });
+      resetSttFailures(db, input.userId);
+      return {
+        reply: tpl.cashConfirmPrompt(parsed.amount, parsed.payee, dateLabel),
+        language: lang,
+      };
+    }
+  }
+
+  if (parsed.intent === 'check_payment' || parsed.intent === 'total_spent') {
+    const payee = parsed.payee ?? userState.last_payee;
+    const dateFrom =
+      parsed.dateRange?.from ?? (parsed.payee ? undefined : userState.last_date_from ?? undefined);
+    const dateTo =
+      parsed.dateRange?.to ?? (parsed.payee ? undefined : userState.last_date_to ?? undefined);
+
+    if (payee) {
+      const matches = findMatchingPayees(db, payee);
+      if (matches.length > 1) {
+        updateUserContext(db, input.userId, {
+          lastPayee: payee,
+          lastDateFrom: dateFrom ?? null,
+          lastDateTo: dateTo ?? null,
+        });
+        resetSttFailures(db, input.userId);
+        return {
+          reply: tpl.multiplePayees(matches),
+          language: lang,
+        };
+      }
+    }
+
+    updateUserContext(db, input.userId, {
+      lastPayee: payee ?? null,
+      lastDateFrom: dateFrom ?? null,
+      lastDateTo: dateTo ?? null,
+    });
+    resetSttFailures(db, input.userId);
+
+    if (parsed.intent === 'check_payment') {
+      const rows = checkPayment(db, {
+        payee: payee ?? undefined,
+        amount: parsed.amount ?? undefined,
+        dateFrom,
+        dateTo,
+      });
+      return {
+        reply:
+          rows.length > 0
+            ? tpl.paymentFound(rows)
+            : tpl.paymentNotFound(payee, parsed.amount, parsed.dateRange?.label),
+        language: lang,
+      };
+    }
+
+    const totalRes = getTotalSpent(db, {
+      payee: payee ?? undefined,
+      dateFrom,
+      dateTo,
+    });
+    return {
+      reply: tpl.totalSpent(totalRes.total, totalRes.count, payee, parsed.dateRange?.label),
+      language: lang,
+    };
+  }
+
+  if (parsed.intent === 'breakdown') {
+    const dateFrom = parsed.dateRange?.from ?? userState.last_date_from ?? undefined;
+    const dateTo = parsed.dateRange?.to ?? userState.last_date_to ?? undefined;
+    updateUserContext(db, input.userId, {
+      lastDateFrom: dateFrom ?? null,
+      lastDateTo: dateTo ?? null,
+    });
+    resetSttFailures(db, input.userId);
+    const result = getBreakdown(db, { dateFrom, dateTo });
+    return {
+      reply: tpl.breakdown(result.items, result.grandTotal, parsed.dateRange?.label),
+      language: lang,
+    };
+  }
+
+  // Unknown or out-of-context confirmation
+  const failures = incrementSttFailures(db, input.userId);
+  return {
+    reply: failures >= 2 ? tpl.unclearSuggestText() : tpl.unclearInput(),
+    language: lang,
+  };
+}
+
+/**
+ * Shared audio-message entrypoint used by both the web simulator and WhatsApp webhook.
+ */
+export async function handleIncomingAudioMessage(
+  input: IncomingAudioRequest
+): Promise<BotReply> {
+  const db = input.db ?? getDb();
+  const userState = getUserState(db, input.userId);
+  const savedLang: Language = input.preferredLanguage ?? userState.preferred_language;
+  const router = input.sttRouter ?? defaultSttRouter;
+
+  try {
+    const sttResult = await router.transcribe({
+      audioBuffer: input.audioBuffer,
+      mimeType: input.mimeType,
+      filename: input.filename,
+      savedLanguage: savedLang,
+    });
+
+    const textReply = await handleIncomingTextMessage({
+      userId: input.userId,
+      text: sttResult.transcript,
+      preferredLanguage: input.preferredLanguage,
+      detectedLanguageHint: sttResult.detectedLanguage,
+      db,
+    });
+
+    return {
+      ...textReply,
+      transcript: sttResult.transcript,
+      sttProvider: sttResult.provider,
+      detectedLanguage: sttResult.detectedLanguage,
+    };
+  } catch (err) {
+    if (err instanceof SttError) {
+      if (err.code === 'NOT_CONFIGURED') {
+        return {
+          reply: VOICE_NOT_CONFIGURED_REPLIES[savedLang],
+          language: savedLang,
+        };
+      }
+      if (err.code === 'AUDIO_TOO_LONG') {
+        return {
+          reply: AUDIO_TOO_LONG_REPLIES[savedLang],
+          language: savedLang,
+        };
+      }
+    }
+
+    const failures = incrementSttFailures(db, input.userId);
+    const tpl = getTemplates(savedLang);
+    return {
+      reply: failures >= 2 ? tpl.unclearSuggestText() : STT_FAILED_REPLIES[savedLang],
+      language: savedLang,
+    };
+  }
+}

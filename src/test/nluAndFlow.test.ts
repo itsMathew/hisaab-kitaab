@@ -1,0 +1,241 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { checkPayment, createTestDb } from '../db';
+import { parseWithRules, resolveDateRange } from '../nlu';
+import { parseWithLlm } from '../nlu/llmParser';
+import { handleIncomingTextMessage } from '../whatsapp/handler';
+
+test('resolveDateRange handles English and Hindi date phrases', () => {
+  const fixedNow = new Date(2026, 10, 27); // 2026-11-27
+  assert.deepEqual(resolveDateRange('today', fixedNow), {
+    from: '2026-11-27',
+    to: '2026-11-27',
+    label: 'today',
+  });
+  assert.deepEqual(resolveDateRange('आज', fixedNow), {
+    from: '2026-11-27',
+    to: '2026-11-27',
+    label: 'today',
+  });
+  assert.deepEqual(resolveDateRange('yesterday', fixedNow), {
+    from: '2026-11-26',
+    to: '2026-11-26',
+    label: 'yesterday',
+  });
+  assert.deepEqual(resolveDateRange('last week', fixedNow), {
+    from: '2026-11-20',
+    to: '2026-11-27',
+    label: 'last_week',
+  });
+  assert.deepEqual(resolveDateRange('पिछले हफ्ते', fixedNow), {
+    from: '2026-11-20',
+    to: '2026-11-27',
+    label: 'last_week',
+  });
+  assert.deepEqual(resolveDateRange('इस महीने', fixedNow), {
+    from: '2026-11-01',
+    to: '2026-11-27',
+    label: 'this_month',
+  });
+});
+
+test('parseWithRules extracts intents and slots for English and Hindi/Hinglish', () => {
+  const q1 = parseWithRules('Did I pay Rahul 500?');
+  assert.equal(q1.intent, 'check_payment');
+  assert.equal(q1.payee, 'Rahul');
+  assert.equal(q1.amount, 500);
+
+  const q2 = parseWithRules('Have I paid my electricity bill?');
+  assert.equal(q2.intent, 'check_payment');
+  assert.equal(q2.payee, 'electricity bill');
+
+  const q3 = parseWithRules('Where did my 3,000 go last week?');
+  assert.equal(q3.intent, 'breakdown');
+  assert.equal(q3.dateRange?.label, 'last_week');
+
+  const q4 = parseWithRules('How much did I pay Sunita this month?');
+  assert.equal(q4.intent, 'total_spent');
+  assert.equal(q4.payee, 'Sunita');
+  assert.equal(q4.dateRange?.label, 'this_month');
+
+  const q5 = parseWithRules('I gave Sunita 700 rupees cash today');
+  assert.equal(q5.intent, 'log_cash');
+  assert.equal(q5.payee, 'Sunita');
+  assert.equal(q5.amount, 700);
+  assert.equal(q5.dateRange?.label, 'today');
+
+  const q6 = parseWithRules('paanch sau Rahul ko diye');
+  assert.equal(q6.amount, 500);
+  assert.equal(q6.payee, 'Rahul');
+});
+
+test('cash confirmation flow saves only on yes and discards on no', async () => {
+  const db = createTestDb();
+
+  const prompt = await handleIncomingTextMessage({
+    userId: 'u-cash',
+    text: 'I gave Sunita 700 rupees cash today',
+    preferredLanguage: 'en',
+    db,
+  });
+  assert.match(prompt.reply, /Noted: ₹700 cash to Sunita/i);
+  assert.equal(checkPayment(db, { payee: 'Sunita', amount: 700 }).length, 0);
+
+  const saved = await handleIncomingTextMessage({
+    userId: 'u-cash',
+    text: 'yes',
+    preferredLanguage: 'en',
+    db,
+  });
+  assert.match(saved.reply, /Saved: ₹700 cash to Sunita/i);
+  assert.equal(checkPayment(db, { payee: 'Sunita', amount: 700 }).length, 1);
+
+  // Test discard on "no"
+  await handleIncomingTextMessage({
+    userId: 'u-cash',
+    text: 'I gave Rahul 300 rupees cash today',
+    preferredLanguage: 'en',
+    db,
+  });
+  const discarded = await handleIncomingTextMessage({
+    userId: 'u-cash',
+    text: 'no',
+    preferredLanguage: 'en',
+    db,
+  });
+  assert.match(discarded.reply, /didn't save/i);
+  assert.equal(checkPayment(db, { payee: 'Rahul', amount: 300 }).length, 0);
+
+  db.close();
+});
+
+test('disambiguation asks which payee when multiple match', async () => {
+  const db = createTestDb();
+  const res = await handleIncomingTextMessage({
+    userId: 'u-multi',
+    text: 'Did I pay groceries?',
+    preferredLanguage: 'en',
+    db,
+  });
+  assert.match(res.reply, /Fresh Mart Groceries/);
+  assert.match(res.reply, /Kirana Groceries/);
+  db.close();
+});
+
+test('follow-up question reuses last payee from context', async () => {
+  const db = createTestDb();
+  await handleIncomingTextMessage({
+    userId: 'u-ctx',
+    text: 'How much did I pay Sunita this month?',
+    preferredLanguage: 'en',
+    db,
+  });
+
+  const followUp = await handleIncomingTextMessage({
+    userId: 'u-ctx',
+    text: 'How much total?',
+    preferredLanguage: 'en',
+    db,
+  });
+  assert.match(followUp.reply, /1,500/);
+  assert.match(followUp.reply, /Sunita/);
+  db.close();
+});
+
+test('unknown input suggests sending text after two failures', async () => {
+  const db = createTestDb();
+  const first = await handleIncomingTextMessage({
+    userId: 'u-fail',
+    text: 'blabla xyz',
+    preferredLanguage: 'en',
+    db,
+  });
+  assert.match(first.reply, /repeat/i);
+
+  const second = await handleIncomingTextMessage({
+    userId: 'u-fail',
+    text: 'hmmmmm',
+    preferredLanguage: 'en',
+    db,
+  });
+  assert.match(second.reply, /as text/i);
+  db.close();
+});
+
+test('parseWithLlm calls Gemini generateContent and parses JSON slots', async () => {
+  let calledUrl = '';
+  const mockFetch: typeof fetch = async (url) => {
+    calledUrl = String(url);
+    return new Response(
+      JSON.stringify({
+        candidates: [
+          {
+            content: {
+              parts: [
+                {
+                  text: JSON.stringify({
+                    intent: 'check_payment',
+                    amount: 500,
+                    payee: 'Rahul',
+                    datePhrase: 'last_week',
+                    targetLanguage: null,
+                  }),
+                },
+              ],
+            },
+          },
+        ],
+      }),
+      { status: 200 }
+    );
+  };
+
+  const parsed = await parseWithLlm('kya rahul ko 500 bheje pichle hafte', new Date(2026, 10, 27), {
+    geminiApiKey: 'AIzaFakeGeminiKey',
+    sarvamApiKey: '',
+    fetchFn: mockFetch,
+  });
+
+  assert.ok(calledUrl.includes('generativelanguage.googleapis.com'));
+  assert.ok(calledUrl.includes(':generateContent'));
+  assert.equal(parsed?.intent, 'check_payment');
+  assert.equal(parsed?.amount, 500);
+  assert.equal(parsed?.payee, 'Rahul');
+  assert.equal(parsed?.dateRange?.label, 'last_week');
+});
+
+test('parseWithLlm uses Sarvam Chat Completions when SARVAM_API_KEY is set and LLM_API_KEY is unset', async () => {
+  let calledUrl = '';
+  let capturedHeaders: Record<string, string> = {};
+  let capturedBody: { model?: string } = {};
+  const mockFetch: typeof fetch = async (url, init) => {
+    calledUrl = String(url);
+    capturedHeaders = (init?.headers ?? {}) as Record<string, string>;
+    capturedBody = JSON.parse(String(init?.body ?? '{}')) as { model?: string };
+    return new Response(
+      JSON.stringify({
+        choices: [
+          {
+            message: {
+              content: '```json\n{"intent":"total_spent","amount":null,"payee":"Sunita","datePhrase":"this_month","targetLanguage":null}\n```',
+            },
+          },
+        ],
+      }),
+      { status: 200 }
+    );
+  };
+
+  const parsed = await parseWithLlm('is mahine Sunita ko kitna diya', new Date(2026, 10, 27), {
+    geminiApiKey: '',
+    sarvamApiKey: 'sarvam-key-123',
+    fetchFn: mockFetch,
+  });
+
+  assert.equal(calledUrl, 'https://api.sarvam.ai/v1/chat/completions');
+  assert.equal(capturedHeaders['api-subscription-key'], 'sarvam-key-123');
+  assert.equal(capturedBody.model, 'sarvam-105b-conversations');
+  assert.equal(parsed?.intent, 'total_spent');
+  assert.equal(parsed?.payee, 'Sunita');
+  assert.equal(parsed?.dateRange?.label, 'this_month');
+});

@@ -1,0 +1,105 @@
+import 'dotenv/config';
+
+export type SttProviderOption = 'sarvam' | 'wispr' | 'none' | '';
+
+export interface AppConfig {
+  port: number;
+  dbPath: string;
+  whatsappToken: string;
+  whatsappPhoneNumberId: string;
+  verifyToken: string;
+  appSecret: string;
+  sarvamApiKey: string;
+  wisprApiKey: string;
+  sttProvider: SttProviderOption;
+  llmApiKey: string;
+}
+
+export interface ServiceStatus {
+  name: string;
+  envKey: string;
+  configured: boolean;
+  statusText: string;
+  description: string;
+}
+
+function readEnv(key: string, fallback = ''): string {
+  const val = process.env[key];
+  return typeof val === 'string' ? val.trim() : fallback;
+}
+
+function readSttProvider(): SttProviderOption {
+  const val = readEnv('STT_PROVIDER').toLowerCase();
+  if (val === 'sarvam' || val === 'wispr' || val === 'none') {
+    return val;
+  }
+  return '';
+}
+
+export const config: AppConfig = {
+  port: Number(readEnv('PORT', '3000')) || 3000,
+  dbPath: readEnv('DB_PATH', './data/hisaab.db'),
+  whatsappToken: readEnv('WHATSAPP_TOKEN'),
+  whatsappPhoneNumberId: readEnv('WHATSAPP_PHONE_NUMBER_ID'),
+  verifyToken: readEnv('VERIFY_TOKEN'),
+  appSecret: readEnv('APP_SECRET'),
+  sarvamApiKey: readEnv('SARVAM_API_KEY'),
+  wisprApiKey: readEnv('WISPR_API_KEY'),
+  sttProvider: readSttProvider(),
+  llmApiKey: readEnv('LLM_API_KEY'),
+};
+
+export function getServiceStatuses(): ServiceStatus[] {
+  const checks: Array<{ name: string; envKey: string; value: string; description: string }> = [
+    {
+      name: 'WhatsApp Access Token',
+      envKey: 'WHATSAPP_TOKEN',
+      value: config.whatsappToken,
+      description: 'Required to send WhatsApp replies and download voice notes',
+    },
+    {
+      name: 'WhatsApp Phone Number ID',
+      envKey: 'WHATSAPP_PHONE_NUMBER_ID',
+      value: config.whatsappPhoneNumberId,
+      description: 'Sender phone number ID from Meta Cloud API',
+    },
+    {
+      name: 'Webhook Verify Token',
+      envKey: 'VERIFY_TOKEN',
+      value: config.verifyToken,
+      description: 'Used by Meta to verify GET /webhook',
+    },
+    {
+      name: 'WhatsApp App Secret',
+      envKey: 'APP_SECRET',
+      value: config.appSecret,
+      description: 'Optional HMAC-SHA256 verification for X-Hub-Signature-256',
+    },
+    {
+      name: 'Sarvam AI STT',
+      envKey: 'SARVAM_API_KEY',
+      value: config.sarvamApiKey,
+      description: 'Preferred speech-to-text provider for Indian languages and code-mixed audio',
+    },
+    {
+      name: 'Wispr Flow STT',
+      envKey: 'WISPR_API_KEY',
+      value: config.wisprApiKey,
+      description: 'Fallback speech-to-text provider for WhatsApp voice notes',
+    },
+    {
+      name: 'Gemini NLU Parser',
+      envKey: 'LLM_API_KEY',
+      value: config.llmApiKey,
+      description: 'Optional Google Gemini API key; falls back to built-in rule-based parser when unset',
+    },
+  ];
+
+  return checks.map((item) => ({
+    name: item.name,
+    envKey: item.envKey,
+    configured: item.value.length > 0,
+    statusText: item.value.length > 0 ? 'configured' : 'key not set',
+    description: item.description,
+  }));
+}

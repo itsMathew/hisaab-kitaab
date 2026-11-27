@@ -1,0 +1,22 @@
+services:
+  hisaab-kitaab:
+    build: .
+    ports:
+      - "3000:3000"
+    environment:
+      - PORT=3000
+      - DB_PATH=/app/data/hisaab.db
+      - WHATSAPP_TOKEN=${WHATSAPP_TOKEN:-}
+      - WHATSAPP_PHONE_NUMBER_ID=${WHATSAPP_PHONE_NUMBER_ID:-}
+      - VERIFY_TOKEN=${VERIFY_TOKEN:-}
+      - APP_SECRET=${APP_SECRET:-}
+      - SARVAM_API_KEY=${SARVAM_API_KEY:-}
+      - WISPR_API_KEY=${WISPR_API_KEY:-}
+      - STT_PROVIDER=${STT_PROVIDER:-}
+      - LLM_API_KEY=${LLM_API_KEY:-}
+    volumes:
+      - hisaab_data:/app/data
+    restart: unless-stopped
+
+volumes:
+  hisaab_data:

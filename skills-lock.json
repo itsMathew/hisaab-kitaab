@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "skills": {
+    "speech-to-text": {
+      "source": "sarvamai/skills",
+      "sourceType": "github",
+      "skillPath": "speech-to-text/SKILL.md",
+      "computedHash": "b5d04d1874f2730e4be816e93685e25a3b22d4d42af1f45919e354d6635826be"
+    }
+  }
+}
