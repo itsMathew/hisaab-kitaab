@@ -16,8 +16,8 @@ import {
   updateUserContext,
 } from '../db';
 
-test('createTestDb seeds realistic demo payments', () => {
-  const db = createTestDb();
+test('createTestDb seeds realistic demo payments', async () => {
+  const db = await createTestDb();
   const rows = listPayments(db);
   assert.ok(rows.length >= 5);
   assert.ok(rows.some((r) => r.payee.includes('Rahul')));
@@ -26,8 +26,8 @@ test('createTestDb seeds realistic demo payments', () => {
   db.close();
 });
 
-test('checkPayment and getTotalSpent filter by payee and amount', () => {
-  const db = createTestDb();
+test('checkPayment and getTotalSpent filter by payee and amount', async () => {
+  const db = await createTestDb();
   const rahul = checkPayment(db, { payee: 'Rahul', amount: 500 });
   assert.equal(rahul.length, 1);
   assert.equal(rahul[0].amount, 500);
@@ -38,15 +38,15 @@ test('checkPayment and getTotalSpent filter by payee and amount', () => {
   db.close();
 });
 
-test('findMatchingPayees detects multiple matching payees (e.g. groceries)', () => {
-  const db = createTestDb();
+test('findMatchingPayees detects multiple matching payees (e.g. groceries)', async () => {
+  const db = await createTestDb();
   const matches = findMatchingPayees(db, 'groceries');
   assert.equal(matches.length, 2);
   db.close();
 });
 
-test('getBreakdown groups payments by payee descending', () => {
-  const db = createTestDb();
+test('getBreakdown groups payments by payee descending', async () => {
+  const db = await createTestDb();
   const { items, grandTotal } = getBreakdown(db, {});
   assert.ok(items.length >= 5);
   assert.ok(grandTotal > 0);
@@ -54,8 +54,8 @@ test('getBreakdown groups payments by payee descending', () => {
   db.close();
 });
 
-test('insertPayment drops duplicate reference numbers', () => {
-  const db = createTestDb();
+test('insertPayment drops duplicate reference numbers', async () => {
+  const db = await createTestDb();
   const first = insertPayment(db, {
     amount: 700,
     payee: 'Sunita',
@@ -79,8 +79,8 @@ test('insertPayment drops duplicate reference numbers', () => {
   db.close();
 });
 
-test('user state and pending cash persist per user', () => {
-  const db = createTestDb();
+test('user state and pending cash persist per user', async () => {
+  const db = await createTestDb();
   const initial = getUserState(db, 'user-1');
   assert.equal(initial.preferred_language, 'hi');
 

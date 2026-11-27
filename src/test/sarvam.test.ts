@@ -141,7 +141,7 @@ test('SttRouter prefers Sarvam and falls back to Wispr on Sarvam failure', async
 });
 
 test('handleIncomingAudioMessage returns localized message when no STT provider is set', async () => {
-  const db = createTestDb();
+  const db = await createTestDb();
   const router = new SttRouter({
     sarvamProvider: new SarvamSttProvider({ apiKey: '' }),
     wisprProvider: new WisprSttProvider({ apiKey: '' }),

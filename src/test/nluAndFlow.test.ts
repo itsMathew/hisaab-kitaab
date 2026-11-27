@@ -85,7 +85,7 @@ test('parseWithRules extracts intents and slots for English and Hindi/Hinglish',
 });
 
 test('cash confirmation flow saves only on yes and discards on no', async () => {
-  const db = createTestDb();
+  const db = await createTestDb();
 
   const prompt = await handleIncomingTextMessage({
     userId: 'u-cash',
@@ -125,7 +125,7 @@ test('cash confirmation flow saves only on yes and discards on no', async () => 
 });
 
 test('disambiguation asks which payee when multiple match', async () => {
-  const db = createTestDb();
+  const db = await createTestDb();
   const res = await handleIncomingTextMessage({
     userId: 'u-multi',
     text: 'Did I pay groceries?',
@@ -138,7 +138,7 @@ test('disambiguation asks which payee when multiple match', async () => {
 });
 
 test('follow-up question reuses last payee from context', async () => {
-  const db = createTestDb();
+  const db = await createTestDb();
   await handleIncomingTextMessage({
     userId: 'u-ctx',
     text: 'How much did I pay Sunita this month?',
@@ -158,7 +158,7 @@ test('follow-up question reuses last payee from context', async () => {
 });
 
 test('unknown input suggests sending text after two failures', async () => {
-  const db = createTestDb();
+  const db = await createTestDb();
   const first = await handleIncomingTextMessage({
     userId: 'u-fail',
     text: 'blabla xyz',
@@ -213,7 +213,7 @@ test('parseWithLlm uses Sarvam Chat Completions when SARVAM_API_KEY is set', asy
 });
 
 test('Hindi Devanagari payee from LLM or rules matches English DB ledger', async () => {
-  const db = createTestDb();
+  const db = await createTestDb();
   const res = await handleIncomingTextMessage({
     userId: 'u-hi-rahul',
     text: 'क्या मैंने राहुल को 500 दिए?',
@@ -226,7 +226,7 @@ test('Hindi Devanagari payee from LLM or rules matches English DB ledger', async
 });
 
 test('asking about pani bill after gas bill does not reuse gas bill', async () => {
-  const db = createTestDb();
+  const db = await createTestDb();
   const r1 = await handleIncomingTextMessage({
     userId: 'u-bills',
     text: 'gas bill?',
@@ -247,7 +247,7 @@ test('asking about pani bill after gas bill does not reuse gas bill', async () =
 });
 
 test('logging water bill 2k can be queried as pani bill', async () => {
-  const db = createTestDb();
+  const db = await createTestDb();
   await handleIncomingTextMessage({
     userId: 'u-water',
     text: 'I paid water bill 2k cash today',
@@ -273,7 +273,7 @@ test('logging water bill 2k can be queried as pani bill', async () => {
 });
 
 test('specific month duration query filters payments to that month', async () => {
-  const db = createTestDb();
+  const db = await createTestDb();
   const octRes = await handleIncomingTextMessage({
     userId: 'u-oct',
     text: 'How much did I pay Rahul in October?',
@@ -293,7 +293,7 @@ test('specific month duration query filters payments to that month', async () =>
 });
 
 test('Marathi and Malayalam language switching and replies work end-to-end', async () => {
-  const db = createTestDb();
+  const db = await createTestDb();
 
   // Switch to Marathi
   const mrSwitch = await handleIncomingTextMessage({
@@ -328,7 +328,7 @@ test('Marathi and Malayalam language switching and replies work end-to-end', asy
 });
 
 test('greeting "Hi" in English replies with greeting in English, not Hindi switch', async () => {
-  const db = createTestDb();
+  const db = await createTestDb();
   const res = await handleIncomingTextMessage({
     userId: 'u-hi-greet',
     text: 'Hi',

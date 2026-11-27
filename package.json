@@ -10,14 +10,14 @@
     "test": "node --test dist/test/*.test.js"
   },
   "dependencies": {
-    "better-sqlite3": "^13.2.0",
     "dotenv": "^18.0.10",
-    "express": "^4.21.1"
+    "express": "^4.21.1",
+    "sql.js": "^1.17.0"
   },
   "devDependencies": {
-    "@types/better-sqlite3": "^9.6.0",
     "@types/express": "^5.0.0",
     "@types/node": "^20.17.6",
+    "@types/sql.js": "^1.16.1",
     "tsx": "^4.19.2",
     "typescript": "^5.7.2"
   },

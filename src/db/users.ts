@@ -1,5 +1,5 @@
-import Database from 'better-sqlite3';
 import { isSupportedLanguage, Language } from '../i18n/types';
+import { SqliteDb } from './sqlite';
 
 export interface UserState {
   user_id: string;
@@ -19,7 +19,7 @@ export interface PendingCashEntry {
   created_at: string;
 }
 
-export function getUserState(db: Database.Database, userId: string): UserState {
+export function getUserState(db: SqliteDb, userId: string): UserState {
   const existing = db
     .prepare('SELECT * FROM users WHERE user_id = ?')
     .get(userId) as (Omit<UserState, 'preferred_language'> & { preferred_language: string }) | undefined;
@@ -50,7 +50,7 @@ export function getUserState(db: Database.Database, userId: string): UserState {
   };
 }
 
-export function setUserLanguage(db: Database.Database, userId: string, language: Language): void {
+export function setUserLanguage(db: SqliteDb, userId: string, language: Language): void {
   getUserState(db, userId);
   db.prepare('UPDATE users SET preferred_language = ?, updated_at = ? WHERE user_id = ?').run(
     language,
@@ -60,7 +60,7 @@ export function setUserLanguage(db: Database.Database, userId: string, language:
 }
 
 export function updateUserContext(
-  db: Database.Database,
+  db: SqliteDb,
   userId: string,
   context: { lastPayee?: string | null; lastDateFrom?: string | null; lastDateTo?: string | null }
 ): void {
@@ -76,7 +76,7 @@ export function updateUserContext(
   ).run(nextPayee, nextFrom, nextTo, new Date().toISOString(), userId);
 }
 
-export function incrementSttFailures(db: Database.Database, userId: string): number {
+export function incrementSttFailures(db: SqliteDb, userId: string): number {
   const current = getUserState(db, userId);
   const next = current.stt_failures + 1;
   db.prepare('UPDATE users SET stt_failures = ?, updated_at = ? WHERE user_id = ?').run(
@@ -87,7 +87,7 @@ export function incrementSttFailures(db: Database.Database, userId: string): num
   return next;
 }
 
-export function resetSttFailures(db: Database.Database, userId: string): void {
+export function resetSttFailures(db: SqliteDb, userId: string): void {
   getUserState(db, userId);
   db.prepare('UPDATE users SET stt_failures = 0, updated_at = ? WHERE user_id = ?').run(
     new Date().toISOString(),
@@ -95,7 +95,7 @@ export function resetSttFailures(db: Database.Database, userId: string): void {
   );
 }
 
-export function getPendingCash(db: Database.Database, userId: string): PendingCashEntry | null {
+export function getPendingCash(db: SqliteDb, userId: string): PendingCashEntry | null {
   const row = db
     .prepare('SELECT * FROM pending_cash WHERE user_id = ?')
     .get(userId) as PendingCashEntry | undefined;
@@ -103,7 +103,7 @@ export function getPendingCash(db: Database.Database, userId: string): PendingCa
 }
 
 export function setPendingCash(
-  db: Database.Database,
+  db: SqliteDb,
   userId: string,
   entry: { amount: number; payee: string; date: string }
 ): void {
@@ -118,6 +118,6 @@ export function setPendingCash(
   ).run(userId, Math.round(entry.amount), entry.payee.trim(), entry.date, new Date().toISOString());
 }
 
-export function clearPendingCash(db: Database.Database, userId: string): void {
+export function clearPendingCash(db: SqliteDb, userId: string): void {
   db.prepare('DELETE FROM pending_cash WHERE user_id = ?').run(userId);
 }

@@ -1,8 +1,6 @@
-import fs from 'node:fs';
-import path from 'node:path';
-import Database from 'better-sqlite3';
+import { SqliteDb } from './sqlite';
 
-let dbInstance: Database.Database | null = null;
+let dbInstance: SqliteDb | null = null;
 
 function formatIsoDate(date: Date): string {
   const year = date.getFullYear();
@@ -17,7 +15,7 @@ function daysAgo(days: number): string {
   return formatIsoDate(d);
 }
 
-export function createTables(db: Database.Database): void {
+export function createTables(db: SqliteDb): void {
   db.exec(`
     CREATE TABLE IF NOT EXISTS payments (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -58,7 +56,7 @@ export function createTables(db: Database.Database): void {
   `);
 }
 
-export function seedPaymentsIfEmpty(db: Database.Database): void {
+export function seedPaymentsIfEmpty(db: SqliteDb): void {
   const row = db.prepare('SELECT COUNT(*) AS count FROM payments').get() as { count: number };
   if (row.count > 0) return;
 
@@ -126,29 +124,25 @@ export function seedPaymentsIfEmpty(db: Database.Database): void {
   tx(seedRows);
 }
 
-export function initDb(dbPath: string): Database.Database {
+export async function initDb(dbPath: string): Promise<SqliteDb> {
   if (dbInstance) {
     return dbInstance;
   }
-  if (dbPath !== ':memory:') {
-    const dir = path.dirname(path.resolve(dbPath));
-    fs.mkdirSync(dir, { recursive: true });
-  }
-  const db = new Database(dbPath);
+  const db = await SqliteDb.open(dbPath);
   createTables(db);
   seedPaymentsIfEmpty(db);
   dbInstance = db;
   return db;
 }
 
-export function createTestDb(): Database.Database {
-  const db = new Database(':memory:');
+export async function createTestDb(): Promise<SqliteDb> {
+  const db = await SqliteDb.open(':memory:');
   createTables(db);
   seedPaymentsIfEmpty(db);
   return db;
 }
 
-export function getDb(): Database.Database {
+export function getDb(): SqliteDb {
   if (!dbInstance) {
     throw new Error('Database not initialized. Call initDb() first.');
   }

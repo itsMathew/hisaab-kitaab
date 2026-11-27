@@ -18,7 +18,7 @@ test('verifyWebhookSignature validates HMAC-SHA256 X-Hub-Signature-256', () => {
 });
 
 test('processWebhookPayload handles text messages and sends reply', async () => {
-  initDb(':memory:');
+  await initDb(':memory:');
   const sent: Array<{ to: string; text: string }> = [];
 
   const replies = await processWebhookPayload(
@@ -59,7 +59,7 @@ test('processWebhookPayload handles text messages and sends reply', async () => 
 test('GET /webhook verifies token and challenge', async () => {
   const prevToken = config.verifyToken;
   config.verifyToken = 'hisaab-verify-123';
-  const app = createApp(':memory:');
+  const app = await createApp(':memory:');
 
   const server = app.listen(0);
   try {
@@ -83,7 +83,7 @@ test('GET /webhook verifies token and challenge', async () => {
   }
 });
 
-test('createTestDb still works independently', () => {
-  const db = createTestDb();
+test('createTestDb still works independently', async () => {
+  const db = await createTestDb();
   db.close();
 });

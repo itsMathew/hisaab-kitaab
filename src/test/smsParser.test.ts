@@ -46,8 +46,8 @@ test('parseBankSms ignores credits, OTPs, and promotional SMS', () => {
   assert.deepEqual(promo, { type: 'ignored', reason: 'promotion' });
 });
 
-test('SMS duplicate reference number is dropped by insertPayment', () => {
-  const db = createTestDb();
+test('SMS duplicate reference number is dropped by insertPayment', async () => {
+  const db = await createTestDb();
   const sms =
     'Rs 620 debited from A/c XX9876 on 27-11-2026 paid to Apollo Medical via UPI. UTR 778899001122.';
   const parsed = parseBankSms(sms);

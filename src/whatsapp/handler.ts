@@ -1,4 +1,3 @@
-import Database from 'better-sqlite3';
 import {
   checkPayment,
   clearPendingCash,
@@ -13,6 +12,7 @@ import {
   resetSttFailures,
   setPendingCash,
   setUserLanguage,
+  SqliteDb,
   updateUserContext,
 } from '../db';
 import { getTemplates } from '../i18n/templates';
@@ -26,7 +26,7 @@ export interface IncomingTextRequest {
   text: string;
   preferredLanguage?: Language;
   detectedLanguageHint?: Language;
-  db?: Database.Database;
+  db?: SqliteDb;
 }
 
 export interface IncomingAudioRequest {
@@ -36,7 +36,7 @@ export interface IncomingAudioRequest {
   filename?: string;
   preferredLanguage?: Language;
   sttRouter?: SttRouter;
-  db?: Database.Database;
+  db?: SqliteDb;
 }
 
 export interface BotReply {

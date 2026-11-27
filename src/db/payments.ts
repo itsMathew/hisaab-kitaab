@@ -1,4 +1,4 @@
-import Database from 'better-sqlite3';
+import { SqliteDb } from './sqlite';
 
 export type PaymentMethod = 'upi' | 'bank' | 'cash';
 export type PaymentSource = 'sms' | 'voice' | 'seed';
@@ -64,13 +64,13 @@ function buildFilterWhere(filter: PaymentFilter): { sql: string; params: unknown
   return { sql: clauses.join(' AND '), params };
 }
 
-export function listPayments(db: Database.Database, limit = 100): PaymentRow[] {
+export function listPayments(db: SqliteDb, limit = 100): PaymentRow[] {
   return db
     .prepare('SELECT * FROM payments ORDER BY date DESC, id DESC LIMIT ?')
     .all(limit) as PaymentRow[];
 }
 
-export function findMatchingPayees(db: Database.Database, payeeQuery: string): string[] {
+export function findMatchingPayees(db: SqliteDb, payeeQuery: string): string[] {
   const trimmed = payeeQuery.trim().toLowerCase();
   if (!trimmed) return [];
   const pattern = `%${trimmed}%`;
@@ -85,7 +85,7 @@ export function findMatchingPayees(db: Database.Database, payeeQuery: string): s
   return rows.map((r) => r.payee);
 }
 
-export function checkPayment(db: Database.Database, filter: PaymentFilter): PaymentRow[] {
+export function checkPayment(db: SqliteDb, filter: PaymentFilter): PaymentRow[] {
   const { sql, params } = buildFilterWhere(filter);
   return db
     .prepare(`SELECT * FROM payments WHERE ${sql} ORDER BY date DESC, id DESC`)
@@ -93,7 +93,7 @@ export function checkPayment(db: Database.Database, filter: PaymentFilter): Paym
 }
 
 export function getTotalSpent(
-  db: Database.Database,
+  db: SqliteDb,
   filter: PaymentFilter
 ): { total: number; count: number } {
   const { sql, params } = buildFilterWhere(filter);
@@ -104,7 +104,7 @@ export function getTotalSpent(
 }
 
 export function getBreakdown(
-  db: Database.Database,
+  db: SqliteDb,
   filter: Pick<PaymentFilter, 'dateFrom' | 'dateTo'>
 ): { items: BreakdownItem[]; grandTotal: number } {
   const { sql, params } = buildFilterWhere(filter);
@@ -123,7 +123,7 @@ export function getBreakdown(
 }
 
 export function insertPayment(
-  db: Database.Database,
+  db: SqliteDb,
   input: NewPaymentInput
 ): { inserted: boolean; id?: number; duplicate?: boolean } {
   const ref = input.reference?.trim() || null;
