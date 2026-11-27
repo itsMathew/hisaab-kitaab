@@ -4,8 +4,8 @@ import { initDb } from './db';
 import { registerWebRoutes } from './web/home';
 import { registerWebhookRoutes, RequestWithRawBody } from './whatsapp/webhook';
 
-export function createApp(): express.Express {
-  initDb(config.dbPath);
+export function createApp(dbPath = config.dbPath): express.Express {
+  initDb(dbPath);
   const app = express();
   app.use(
     express.json({
@@ -22,7 +22,7 @@ export function createApp(): express.Express {
 
 if (require.main === module) {
   const app = createApp();
-  app.listen(config.port, () => {
-    console.log(`Hisaab Kitaab listening on http://localhost:${config.port}`);
+  app.listen(config.port, '0.0.0.0', () => {
+    console.log(`Hisaab Kitaab listening on http://0.0.0.0:${config.port}`);
   });
 }

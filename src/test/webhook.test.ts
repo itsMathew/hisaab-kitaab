@@ -59,8 +59,7 @@ test('processWebhookPayload handles text messages and sends reply', async () => 
 test('GET /webhook verifies token and challenge', async () => {
   const prevToken = config.verifyToken;
   config.verifyToken = 'hisaab-verify-123';
-  process.env.DB_PATH = ':memory:';
-  const app = createApp();
+  const app = createApp(':memory:');
 
   const server = app.listen(0);
   try {

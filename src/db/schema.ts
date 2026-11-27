@@ -135,7 +135,6 @@ export function initDb(dbPath: string): Database.Database {
     fs.mkdirSync(dir, { recursive: true });
   }
   const db = new Database(dbPath);
-  db.pragma('journal_mode = WAL');
   createTables(db);
   seedPaymentsIfEmpty(db);
   dbInstance = db;
