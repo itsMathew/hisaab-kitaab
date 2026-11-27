@@ -58,6 +58,26 @@ const UNIT_WORDS: Record<string, number> = {
   fifty: 50,
   pachas: 50,
   पचास: 50,
+  // Marathi
+  दोन: 2,
+  पाच: 5,
+  सहा: 6,
+  पन्नास: 50,
+  // Malayalam
+  ഒന്ന്: 1,
+  രണ്ട്: 2,
+  മൂന്ന്: 3,
+  നാല്: 4,
+  അഞ്ച്: 5,
+  ആറ്: 6,
+  ഏഴ്: 7,
+  എട്ട്: 8,
+  ഒൻപത്: 9,
+  പത്ത്: 10,
+  ഇരുപത്: 20,
+  മുപ്പത്: 30,
+  നാൽപത്: 40,
+  അൻപത്: 50,
 };
 
 const MULTIPLIER_WORDS: Record<string, number> = {

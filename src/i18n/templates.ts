@@ -8,39 +8,53 @@ function formatRupees(amount: number): string {
 
 function dateLabelText(lang: Language, label?: DateLabel | null): string {
   if (!label) return '';
-  const map: Record<Language, Record<DateLabel, string>> = {
+  const map: Record<Language, Record<string, string>> = {
     en: {
       today: 'today',
       yesterday: 'yesterday',
       last_week: 'last week',
       this_month: 'this month',
+      last_month: 'last month',
     },
     hi: {
       today: 'आज',
       yesterday: 'कल',
       last_week: 'पिछले हफ्ते',
       this_month: 'इस महीने',
+      last_month: 'पिछले महीने',
     },
     mr: {
       today: 'आज',
       yesterday: 'काल',
       last_week: 'गेल्या आठवड्यात',
       this_month: 'या महिन्यात',
+      last_month: 'गेल्या महिन्यात',
     },
     ml: {
       today: 'ഇന്ന്',
       yesterday: 'ഇന്നലെ',
       last_week: 'കഴിഞ്ഞ ആഴ്ച',
       this_month: 'ഈ മാസം',
+      last_month: 'കഴിഞ്ഞ മാസം',
     },
   };
-  return map[lang][label];
+  return map[lang][label] ?? label;
 }
 
 function methodLabel(lang: Language, method: string): string {
   if (lang === 'hi') {
     if (method === 'cash') return 'नकद';
     if (method === 'bank') return 'बैंक';
+    return 'UPI';
+  }
+  if (lang === 'mr') {
+    if (method === 'cash') return 'रोख';
+    if (method === 'bank') return 'बँक';
+    return 'UPI';
+  }
+  if (lang === 'ml') {
+    if (method === 'cash') return 'പണം';
+    if (method === 'bank') return 'ബാങ്ക്';
     return 'UPI';
   }
   if (method === 'cash') return 'cash';
@@ -58,6 +72,7 @@ export interface ReplyTemplates {
   breakdown(items: BreakdownItem[], grandTotal: number, dateLabel?: DateLabel | null): string;
   multiplePayees(payees: string[]): string;
   languageChanged(target: Language): string;
+  greeting(): string;
   unclearInput(): string;
   unclearSuggestText(): string;
   emptyInput(): string;
@@ -114,6 +129,9 @@ const enTemplates: ReplyTemplates = {
       ml: 'Malayalam',
     };
     return `Okay, I will reply in ${names[target]}.`;
+  },
+  greeting() {
+    return 'Namaste! Ask me about your payments or tell me about a cash expense.';
   },
   unclearInput() {
     return "I didn't understand that. Could you please repeat?";
@@ -178,6 +196,9 @@ const hiTemplates: ReplyTemplates = {
     };
     return `ठीक है, अब मैं ${names[target]} में जवाब दूँगा।`;
   },
+  greeting() {
+    return 'नमस्ते! मुझसे अपने भुगतान के बारे में पूछें या नकद खर्च लिखवाएं।';
+  },
   unclearInput() {
     return 'मुझे ठीक से समझ नहीं आया। कृपया फिर से बोलें या लिखें।';
   },
@@ -189,9 +210,141 @@ const hiTemplates: ReplyTemplates = {
   },
 };
 
+const mrTemplates: ReplyTemplates = {
+  cashConfirmPrompt(amount, payee, dateLabel) {
+    return `नोंद केले: ${formatRupees(amount)} रोख ${payee} यांना, ${dateLabelText('mr', dateLabel)}. हे बरोबर आहे का?`;
+  },
+  cashSaved(amount, payee) {
+    return `सेव्ह झाले: ${formatRupees(amount)} रोख ${payee} यांना.`;
+  },
+  cashDiscarded() {
+    return 'ठीक आहे, मी हे पेमेंट सेव्ह केले नाही.';
+  },
+  paymentFound(rows) {
+    const first = rows[0];
+    if (rows.length === 1) {
+      return `होय, तुम्ही ${first.payee} यांना ${formatRupees(first.amount)} (${methodLabel('mr', first.method)}) ${first.date} रोजी दिले आहेत.`;
+    }
+    const total = rows.reduce((s, r) => s + r.amount, 0);
+    return `होय, ${first.payee} यांना ${rows.length} पेमेंट सापडले, एकूण ${formatRupees(total)}. शेवटचे पेमेंट: ${formatRupees(first.amount)} (${first.date}).`;
+  },
+  paymentNotFound(payee, amount, dateLabel) {
+    const amt = amount !== null ? ` ${formatRupees(amount)} चे` : '';
+    const who = payee ? ` ${payee} यांना` : '';
+    const when = dateLabel ? ` (${dateLabelText('mr', dateLabel)})` : '';
+    return `मला${who}${amt} कोणतेही पेमेंट सापडले नाही${when}.`;
+  },
+  totalSpent(total, count, payee, dateLabel) {
+    if (count === 0) {
+      return this.paymentNotFound(payee, null, dateLabel);
+    }
+    const who = payee ? ` ${payee} यांना` : '';
+    const when = dateLabel ? ` ${dateLabelText('mr', dateLabel)}` : '';
+    return `तुम्ही${when}${who} एकूण ${formatRupees(total)} दिले आहेत (${count} पेमेंट).`;
+  },
+  breakdown(items, grandTotal, dateLabel) {
+    if (items.length === 0) {
+      return this.paymentNotFound(null, null, dateLabel);
+    }
+    const when = dateLabel ? ` (${dateLabelText('mr', dateLabel)})` : '';
+    const lines = items.slice(0, 5).map((i) => `- ${i.payee}: ${formatRupees(i.total)}`);
+    return `एकूण खर्च${when}: ${formatRupees(grandTotal)}\n${lines.join('\n')}`;
+  },
+  multiplePayees(payees) {
+    return `एकापेक्षा जास्त नावे सापडली: ${payees.join(', ')}. तुम्हाला कोणते हवे आहे?`;
+  },
+  languageChanged(target) {
+    const names: Record<Language, string> = {
+      en: 'English',
+      hi: 'हिन्दी',
+      mr: 'मराठी',
+      ml: 'മലയാളം',
+    };
+    return `ठीक आहे, आता मी ${names[target]} मध्ये उत्तर देईन.`;
+  },
+  greeting() {
+    return 'नमस्कार! मला तुमच्या पेमेंटबद्दल विचारा किंवा रोख खर्च नोंदवा.';
+  },
+  unclearInput() {
+    return 'मला नीट समजले नाही. कृपया पुन्हा बोला किंवा लिहा.';
+  },
+  unclearSuggestText() {
+    return 'समजण्यात अडचण येत आहे. कृपया तुमचा प्रश्न टाइप करून पाठवा.';
+  },
+  emptyInput() {
+    return 'कृपया प्रश्न किंवा पेमेंटची माहिती लिहा.';
+  },
+};
+
+const mlTemplates: ReplyTemplates = {
+  cashConfirmPrompt(amount, payee, dateLabel) {
+    return `രേഖപ്പെടുത്തി: ${payee}-ന് ${formatRupees(amount)} പണം, ${dateLabelText('ml', dateLabel)}. ശരിയാണോ?`;
+  },
+  cashSaved(amount, payee) {
+    return `സേവ് ചെയ്തു: ${payee}-ന് ${formatRupees(amount)} പണം.`;
+  },
+  cashDiscarded() {
+    return 'ശരി, ഞാൻ അത് സേവ് ചെയ്തില്ല.';
+  },
+  paymentFound(rows) {
+    const first = rows[0];
+    if (rows.length === 1) {
+      return `അതെ, നിങ്ങൾ ${first.payee}-ന് ${formatRupees(first.amount)} (${methodLabel('ml', first.method)}) ${first.date}-ന് നൽകിയിട്ടുണ്ട്.`;
+    }
+    const total = rows.reduce((s, r) => s + r.amount, 0);
+    return `അതെ, ${first.payee}-ന് ${rows.length} പേയ്മെന്റുകൾ കണ്ടെത്തി, ആകെ ${formatRupees(total)}. അവസാനത്തേത്: ${formatRupees(first.amount)} (${first.date}).`;
+  },
+  paymentNotFound(payee, amount, dateLabel) {
+    const amt = amount !== null ? ` ${formatRupees(amount)}-ന്റെ` : '';
+    const who = payee ? ` ${payee}-ന്` : '';
+    const when = dateLabel ? ` (${dateLabelText('ml', dateLabel)})` : '';
+    return `${who}${amt} പേയ്മെന്റ് ഒന്നും കാണുന്നില്ല${when}.`;
+  },
+  totalSpent(total, count, payee, dateLabel) {
+    if (count === 0) {
+      return this.paymentNotFound(payee, null, dateLabel);
+    }
+    const who = payee ? ` ${payee}-ന്` : '';
+    const when = dateLabel ? ` ${dateLabelText('ml', dateLabel)}` : '';
+    return `നിങ്ങൾ${when}${who} ആകെ ${formatRupees(total)} നൽകി (${count} പേയ്മെന്റ്).`;
+  },
+  breakdown(items, grandTotal, dateLabel) {
+    if (items.length === 0) {
+      return this.paymentNotFound(null, null, dateLabel);
+    }
+    const when = dateLabel ? ` (${dateLabelText('ml', dateLabel)})` : '';
+    const lines = items.slice(0, 5).map((i) => `- ${i.payee}: ${formatRupees(i.total)}`);
+    return `ആകെ ചെലവ്${when}: ${formatRupees(grandTotal)}\n${lines.join('\n')}`;
+  },
+  multiplePayees(payees) {
+    return `ഒന്നിലധികം പേരുകൾ കണ്ടെത്തി: ${payees.join(', ')}. ഏതാണ് ഉദ്ദേശിച്ചത്?`;
+  },
+  languageChanged(target) {
+    const names: Record<Language, string> = {
+      en: 'English',
+      hi: 'हिन्दी',
+      mr: 'मराठी',
+      ml: 'മലയാളം',
+    };
+    return `ശരി, ഇനി ഞാൻ ${names[target]}-ൽ മറുപടി നൽകാം.`;
+  },
+  greeting() {
+    return 'നമസ്കാരം! നിങ്ങളുടെ പേയ്മെന്റുകളെക്കുറിച്ച് ചോദിക്കൂ അല്ലെങ്കിൽ പണം ചെലവ് രേഖപ്പെടുത്തൂ.';
+  },
+  unclearInput() {
+    return 'എനിക്ക് വ്യക്തമായി മനസ്സിലായില്ല. ദയവായി വീണ്ടും പറയൂ അല്ലെങ്കിൽ ടൈപ്പ് ചെയ്യൂ.';
+  },
+  unclearSuggestText() {
+    return 'മനസ്സിലാക്കാൻ ബുദ്ധിമുട്ടുണ്ട്. ദയവായി നിങ്ങളുടെ ചോദ്യം ടെക്സ്റ്റ് ആയി അയക്കൂ.';
+  },
+  emptyInput() {
+    return 'ദയവായി ഒരു ചോദ്യം അല്ലെങ്കിൽ പേയ്മെന്റ് വിവരം ടൈപ്പ് ചെയ്യൂ.';
+  },
+};
+
 export function getTemplates(lang: Language): ReplyTemplates {
-  // Marathi and Malayalam full templates will be added in Step 6;
-  // fall back to Hindi for Devanagari/default and English for en.
   if (lang === 'en') return enTemplates;
+  if (lang === 'mr') return mrTemplates;
+  if (lang === 'ml') return mlTemplates;
   return hiTemplates;
 }

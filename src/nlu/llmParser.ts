@@ -1,6 +1,6 @@
 import { config } from '../config';
 import { isSupportedLanguage } from '../i18n/types';
-import { resolveDateRange } from './dates';
+import { formatIsoDate, resolveDateRange, ResolvedDateRange } from './dates';
 import { detectScriptLanguage, extractPayee, Intent, normalizePayeeAlias, ParsedQuery } from './ruleParser';
 
 const VALID_INTENTS = new Set<Intent>([
@@ -11,6 +11,7 @@ const VALID_INTENTS = new Set<Intent>([
   'confirm_yes',
   'confirm_no',
   'change_language',
+  'greeting',
   'unknown',
 ]);
 
@@ -20,13 +21,18 @@ const SARVAM_CHAT_ENDPOINT = 'https://api.sarvam.ai/v1/chat/completions';
 const SYSTEM_INSTRUCTION = [
   'Extract intent and slots for a personal payment ledger (English, Hindi, Marathi, Malayalam, or Hinglish).',
   'IMPORTANT: Always translate and normalize "payee" into simple canonical English (e.g., "pani bill" or "पानी बिल" -> "water bill", "light bill" or "बिजली बिल" -> "electricity bill", "राहुल" -> "Rahul", "दवाई" -> "medical shop", "किराना" -> "groceries").',
+  'IMPORTANT: Greetings like "Hi", "Hello", "Hey", "Namaste" are intent "greeting" (NEVER "change_language" to "hi"). Only use "change_language" when the user explicitly names a language or asks to switch language.',
   'Return ONLY a JSON object with keys:',
-  '- intent: one of log_cash, check_payment, total_spent, breakdown, confirm_yes, confirm_no, change_language, unknown',
+  '- intent: one of log_cash, check_payment, total_spent, breakdown, confirm_yes, confirm_no, change_language, greeting, unknown',
   '- amount: integer or null',
   '- payee: canonical English person, shop, or bill name, or null if none',
-  '- datePhrase: one of today, yesterday, last_week, this_month, or null',
+  '- datePhrase: short label like today, yesterday, last_week, this_month, last_month, or month name (e.g. "October", "November 2026", "last 15 days"), or null',
+  '- dateFrom: YYYY-MM-DD start date if a date/month/duration is mentioned, or null',
+  '- dateTo: YYYY-MM-DD end date if a date/month/duration is mentioned, or null',
   '- targetLanguage: one of hi, en, mr, ml, or null (only for change_language intent)',
 ].join('\n');
+
+const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 function parseJsonSlots(rawJsonText: string, originalText: string, now: Date): ParsedQuery | null {
   try {
@@ -39,6 +45,8 @@ function parseJsonSlots(rawJsonText: string, originalText: string, now: Date): P
       amount?: unknown;
       payee?: unknown;
       datePhrase?: unknown;
+      dateFrom?: unknown;
+      dateTo?: unknown;
       targetLanguage?: unknown;
     };
 
@@ -57,8 +65,29 @@ function parseJsonSlots(rawJsonText: string, originalText: string, now: Date): P
         ? parsed.payee.trim()
         : extractPayee(originalText);
     const payee = rawPayee ? normalizePayeeAlias(rawPayee) : null;
-    const datePhrase = typeof parsed.datePhrase === 'string' ? parsed.datePhrase : '';
-    const dateRange = datePhrase ? resolveDateRange(datePhrase.replace('_', ' '), now) : null;
+    const datePhrase =
+      typeof parsed.datePhrase === 'string' && !/^(null|none)$/i.test(parsed.datePhrase.trim())
+        ? parsed.datePhrase.trim()
+        : '';
+
+    let dateRange: ResolvedDateRange | null = null;
+    if (
+      typeof parsed.dateFrom === 'string' &&
+      typeof parsed.dateTo === 'string' &&
+      ISO_DATE_RE.test(parsed.dateFrom) &&
+      ISO_DATE_RE.test(parsed.dateTo)
+    ) {
+      dateRange = {
+        from: parsed.dateFrom,
+        to: parsed.dateTo,
+        label: datePhrase || `${parsed.dateFrom} to ${parsed.dateTo}`,
+      };
+    } else if (datePhrase) {
+      dateRange = resolveDateRange(datePhrase.replace(/_/g, ' '), now);
+    }
+    if (!dateRange) {
+      dateRange = resolveDateRange(originalText, now);
+    }
     const targetLanguage =
       typeof parsed.targetLanguage === 'string' && isSupportedLanguage(parsed.targetLanguage)
         ? parsed.targetLanguage
@@ -106,7 +135,7 @@ export async function parseWithLlm(
         temperature: 0,
         max_tokens: 256,
         messages: [
-          { role: 'system', content: SYSTEM_INSTRUCTION },
+          { role: 'system', content: `${SYSTEM_INSTRUCTION}\nToday's date is ${formatIsoDate(now)}.` },
           { role: 'user', content: text },
         ],
       }),

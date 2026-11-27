@@ -37,6 +37,21 @@ test('resolveDateRange handles English and Hindi date phrases', () => {
     to: '2026-11-27',
     label: 'this_month',
   });
+  assert.deepEqual(resolveDateRange('in October', fixedNow), {
+    from: '2026-10-01',
+    to: '2026-10-31',
+    label: 'October',
+  });
+  assert.deepEqual(resolveDateRange('last month', fixedNow), {
+    from: '2026-10-01',
+    to: '2026-10-31',
+    label: 'last_month',
+  });
+  assert.deepEqual(resolveDateRange('last 10 days', fixedNow), {
+    from: '2026-11-17',
+    to: '2026-11-27',
+    label: 'last 10 days',
+  });
 });
 
 test('parseWithRules extracts intents and slots for English and Hindi/Hinglish', () => {
@@ -254,5 +269,73 @@ test('logging water bill 2k can be queried as pani bill', async () => {
   });
   assert.match(res.reply, /2,000/);
   assert.match(res.reply, /water bill/i);
+  db.close();
+});
+
+test('specific month duration query filters payments to that month', async () => {
+  const db = createTestDb();
+  const octRes = await handleIncomingTextMessage({
+    userId: 'u-oct',
+    text: 'How much did I pay Rahul in October?',
+    preferredLanguage: 'en',
+    db,
+  });
+  assert.match(octRes.reply, /don't see a payment/i);
+
+  const novRes = await handleIncomingTextMessage({
+    userId: 'u-oct',
+    text: 'How much did I pay Rahul in November?',
+    preferredLanguage: 'en',
+    db,
+  });
+  assert.match(novRes.reply, /500/);
+  db.close();
+});
+
+test('Marathi and Malayalam language switching and replies work end-to-end', async () => {
+  const db = createTestDb();
+
+  // Switch to Marathi
+  const mrSwitch = await handleIncomingTextMessage({
+    userId: 'u-lang',
+    text: 'मराठी',
+    db,
+  });
+  assert.equal(mrSwitch.language, 'mr');
+  assert.match(mrSwitch.reply, /मराठी/);
+
+  // Devanagari query now replies in Marathi (using saved preference)
+  const mrQuery = await handleIncomingTextMessage({
+    userId: 'u-lang',
+    text: 'मी राहुल ला 500 दिले का?',
+    db,
+  });
+  assert.equal(mrQuery.language, 'mr');
+  assert.match(mrQuery.reply, /होय/);
+  assert.match(mrQuery.reply, /Rahul Sharma/);
+
+  // Malayalam script is unambiguous and replies in Malayalam
+  const mlQuery = await handleIncomingTextMessage({
+    userId: 'u-lang',
+    text: 'രാഹുൽ 500 കൊടുത്തോ?',
+    db,
+  });
+  assert.equal(mlQuery.language, 'ml');
+  assert.match(mlQuery.reply, /അതെ/);
+  assert.match(mlQuery.reply, /Rahul Sharma/);
+
+  db.close();
+});
+
+test('greeting "Hi" in English replies with greeting in English, not Hindi switch', async () => {
+  const db = createTestDb();
+  const res = await handleIncomingTextMessage({
+    userId: 'u-hi-greet',
+    text: 'Hi',
+    preferredLanguage: 'en',
+    db,
+  });
+  assert.equal(res.language, 'en');
+  assert.match(res.reply, /Namaste/i);
   db.close();
 });

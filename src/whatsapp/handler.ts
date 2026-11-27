@@ -17,7 +17,7 @@ import {
 } from '../db';
 import { getTemplates } from '../i18n/templates';
 import { Language } from '../i18n/types';
-import { formatIsoDate, parseUserMessage } from '../nlu';
+import { formatIsoDate, parseUserMessage, parseWithRules } from '../nlu';
 import { defaultSttRouter, SttRouter } from '../stt';
 import { SttError, SttProviderName } from '../stt/types';
 
@@ -104,7 +104,13 @@ export async function handleIncomingTextMessage(
     };
   }
 
-  const parsed = await parseUserMessage(trimmed);
+  let parsed = await parseUserMessage(trimmed);
+
+  // Guard: greetings like "Hi" must never trigger a language switch to Hindi ("hi")
+  const ruleCheck = parseWithRules(trimmed);
+  if (ruleCheck.intent === 'greeting') {
+    parsed = ruleCheck;
+  }
 
   // Language switch command
   if (parsed.intent === 'change_language' && parsed.targetLanguage) {
@@ -124,6 +130,14 @@ export async function handleIncomingTextMessage(
     input.detectedLanguageHint
   );
   const tpl = getTemplates(lang);
+
+  if (parsed.intent === 'greeting') {
+    resetSttFailures(db, input.userId);
+    return {
+      reply: tpl.greeting(),
+      language: lang,
+    };
+  }
 
   // Pending cash confirmation flow
   const pending = getPendingCash(db, input.userId);

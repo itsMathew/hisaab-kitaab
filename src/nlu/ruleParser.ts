@@ -10,6 +10,7 @@ export type Intent =
   | 'confirm_yes'
   | 'confirm_no'
   | 'change_language'
+  | 'greeting'
   | 'unknown';
 
 export interface ParsedQuery {
@@ -23,17 +24,17 @@ export interface ParsedQuery {
 
 const KNOWN_PAYEE_ALIASES: Array<{ pattern: RegExp; canonical: string }> = [
   { pattern: /\b(electricity\s*bill|light\s*bill|power\s*bill|bijli(\s*ka)?\s*bill|bijli|bescom|msedcl)\b/i, canonical: 'electricity bill' },
-  { pattern: /(बिजली(\s*का)?\s*बिल|लाइट\s*बिल|बीजली|वीज\s*बिल)/, canonical: 'electricity bill' },
+  { pattern: /(बिजली(\s*का)?\s*बिल|लाइट\s*बिल|बीजली|वीज\s*बिल|കറന്റ്\s*ബിൽ|വൈദ്യുതി\s*ബിൽ)/, canonical: 'electricity bill' },
   { pattern: /\b(water\s*bill|pani(\s*ka)?\s*bill|paani(\s*ka)?\s*bill)\b/i, canonical: 'water bill' },
-  { pattern: /(पानी(\s*का)?\s*बिल|पाणी(\s*चे)?\s*बिल)/, canonical: 'water bill' },
+  { pattern: /(पानी(\s*का)?\s*बिल|पाणी(\s*चे)?\s*बिल|വെള്ളം\s*ബിൽ)/, canonical: 'water bill' },
   { pattern: /\b(medical\s*shop|medicine|pharmacy|chemist|dawai|dava|apollo)\b/i, canonical: 'medical shop' },
-  { pattern: /(मेडिकल|दवाई|दवा)/, canonical: 'medical shop' },
+  { pattern: /(मेडिकल|दवाई|दवा|औषध|മരുന്ന്)/, canonical: 'medical shop' },
   { pattern: /\b(groceries|grocery|sabzi|kirana|rashan|fresh\s*mart)\b/i, canonical: 'groceries' },
-  { pattern: /(किराना|राशन|सब्जी|सब्ज़ी)/, canonical: 'groceries' },
+  { pattern: /(किराना|राशन|सब्जी|सब्ज़ी|भाजी|പലചരക്ക്)/, canonical: 'groceries' },
   { pattern: /\b(rahul)\b/i, canonical: 'Rahul' },
-  { pattern: /(राहुल)/, canonical: 'Rahul' },
+  { pattern: /(राहुल|രാഹുൽ)/, canonical: 'Rahul' },
   { pattern: /\b(sunita|didi|maid)\b/i, canonical: 'Sunita' },
-  { pattern: /(सुनीता)/, canonical: 'Sunita' },
+  { pattern: /(सुनीता|സുനിത)/, canonical: 'Sunita' },
 ];
 
 export function detectScriptLanguage(text: string): Language | null {
@@ -134,9 +135,21 @@ export function parseWithRules(text: string, now = new Date()): ParsedQuery {
   const lower = trimmed.toLowerCase();
   const detectedScriptLanguage = detectScriptLanguage(trimmed);
 
+  // 0. Greetings ("Hi", "Hello", "Namaste") — must not be confused with "hi" (Hindi)
+  if (/^(hi|hii+|hello|hey|namaste|namaskar|नमस्ते|नमस्कार)[!.,\s]*$/i.test(trimmed)) {
+    return {
+      intent: 'greeting',
+      amount: null,
+      payee: null,
+      dateRange: null,
+      targetLanguage: null,
+      detectedScriptLanguage,
+    };
+  }
+
   // 1. Confirm yes / no
   if (
-    /^(yes|y|yeah|yep|ok|okay|correct|right|sure|haan|han|ha|ji|sahi|theek|thik|हाँ|हां|जी|सही|ठीक)(\s+hai|\s+हैं)?[.!]?$/i.test(
+    /^(yes|y|yeah|yep|ok|okay|correct|right|sure|haan|han|ha|ji|sahi|theek|thik|हाँ|हां|जी|सही|ठीक|हो|होय|बरोबर|അതെ|ശരി)(\s+hai|\s+हैं|\s+आहे)?[.!]?$/i.test(
       lower
     )
   ) {
@@ -151,7 +164,7 @@ export function parseWithRules(text: string, now = new Date()): ParsedQuery {
   }
 
   if (
-    /^(no|n|nope|nah|wrong|cancel|nahi|nahin|na|mat|galat|नहीं|नही|ना|गलत|मत)[.!]?$/i.test(
+    /^(no|n|nope|nah|wrong|cancel|nahi|nahin|na|mat|galat|नहीं|नही|ना|गलत|मत|नाही|नको|चुकीचे|അല്ല|വേണ്ട)[.!]?$/i.test(
       lower
     )
   ) {
@@ -190,7 +203,7 @@ export function parseWithRules(text: string, now = new Date()): ParsedQuery {
 
   const hasCashCue =
     /\b(cash|nakad|naqad|gave|given|diye|diya|de\s+diya)\b/i.test(lower) ||
-    /(नकद|कैश|दिए|दिया)/.test(trimmed);
+    /(नकद|कैश|दिए|दिया|रोख|दिले|പണം|കൊടുത്തു)/.test(trimmed);
 
   if (!isQuestion && hasCashCue && amount !== null && payee !== null) {
     return {
@@ -208,7 +221,7 @@ export function parseWithRules(text: string, now = new Date()): ParsedQuery {
     /\b(where\s+did|breakdown|summary|list|kahan\s+gaye|kaha\s+gaye|kahan\s+kharch|hisab|hisaab)\b/i.test(
       lower
     ) ||
-    /(कहाँ\s+गए|कहां\s+गए|कहाँ\s+खर्च|हिसाब|ब्योरा)/.test(trimmed)
+    /(कहाँ\s+गए|कहां\s+गए|कहाँ\s+खर्च|हिसाब|ब्योरा|कुठे\s+गेले|खर्च|എവിടെ\s+പോയി)/.test(trimmed)
   ) {
     return {
       intent: 'breakdown',
@@ -223,7 +236,7 @@ export function parseWithRules(text: string, now = new Date()): ParsedQuery {
   // 5. Total spent ("How much did I pay Sunita this month?", "kitna diya")
   if (
     /\b(how\s+much|total|kitna|kitne|kul)\b/i.test(lower) ||
-    /(कितना|कितने|कुल)/.test(trimmed)
+    /(कितना|कितने|कुल|किती|एकूण|എത്ര|ആകെ)/.test(trimmed)
   ) {
     return {
       intent: 'total_spent',
@@ -238,7 +251,7 @@ export function parseWithRules(text: string, now = new Date()): ParsedQuery {
   // 6. Check payment ("Did I pay Rahul 500?", "Have I paid my electricity bill?", "kya maine Rahul ko 500 diye?")
   if (
     /\b(did\s+i|have\s+i|paid|pay|bhara|diya|diye|mila|check)\b/i.test(lower) ||
-    /(दिए|दिया|भरा|भुगतान|पेमेंट)/.test(trimmed) ||
+    /(दिए|दिया|भरा|भुगतान|पेमेंट|दिले|भरले|കൊടുത്തോ|അടച്ചോ)/.test(trimmed) ||
     payee !== null
   ) {
     return {
