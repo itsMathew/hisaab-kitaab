@@ -1,7 +1,8 @@
 import { Express, Request, Response } from 'express';
 import { config, getServiceStatuses } from '../config';
-import { getDb, listPayments } from '../db';
+import { getDb, insertPayment, listPayments } from '../db';
 import { isSupportedLanguage, Language, SUPPORTED_LANGUAGES } from '../i18n/types';
+import { parseBankSms } from '../nlu/smsParser';
 import { defaultSttRouter } from '../stt';
 import { handleIncomingAudioMessage, handleIncomingTextMessage } from '../whatsapp/handler';
 
@@ -18,21 +19,30 @@ function renderHomePage(): string {
   const statuses = getServiceStatuses();
   const activeStt = defaultSttRouter.getActiveProviderName();
   const sttConfigured = activeStt !== 'none';
-  let ledgerCount = 0;
+  let payments: ReturnType<typeof listPayments> = [];
   try {
-    ledgerCount = listPayments(getDb(), 500).length;
+    payments = listPayments(getDb(), 50);
   } catch {
-    ledgerCount = 0;
+    payments = [];
   }
 
-  const statusRows = statuses
+  const statusChips = statuses
     .map((s) => {
       const badgeClass = s.configured ? 'badge-ok' : 'badge-warn';
+      return `<span class="status-chip" title="${escapeHtml(s.description)}"><strong>${escapeHtml(s.envKey)}:</strong> <span class="badge ${badgeClass}">${escapeHtml(s.statusText)}</span></span>`;
+    })
+    .join('\n');
+
+  const ledgerRows = payments
+    .map((p) => {
+      const amountText = `₹${Math.round(p.amount).toLocaleString('en-IN')}`;
       return `
         <tr>
-          <td><strong>${escapeHtml(s.name)}</strong><br><small>${escapeHtml(s.envKey)}</small></td>
-          <td><span class="badge ${badgeClass}">${escapeHtml(s.statusText)}</span></td>
-          <td><small>${escapeHtml(s.description)}</small></td>
+          <td><small>${escapeHtml(p.date)}</small></td>
+          <td><strong>${escapeHtml(p.payee)}</strong></td>
+          <td><span class="badge badge-neutral">${escapeHtml(p.method.toUpperCase())}</span></td>
+          <td><strong>${escapeHtml(amountText)}</strong></td>
+          <td><small>${escapeHtml(p.source)}</small></td>
         </tr>
       `;
     })
@@ -76,7 +86,7 @@ function renderHomePage(): string {
       line-height: 1.5;
     }
     .container {
-      max-width: 960px;
+      max-width: 1080px;
       margin: 0 auto;
       display: grid;
       gap: 20px;
@@ -85,7 +95,7 @@ function renderHomePage(): string {
       background: var(--card);
       border: 1px solid var(--border);
       border-radius: 12px;
-      padding: 20px 24px;
+      padding: 18px 22px;
     }
     header h1 {
       margin: 0 0 6px 0;
@@ -93,15 +103,33 @@ function renderHomePage(): string {
       color: var(--accent);
     }
     header p {
-      margin: 0;
+      margin: 0 0 10px 0;
       color: var(--muted);
+    }
+    .status-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+      padding-top: 10px;
+      border-top: 1px solid var(--border);
+      font-size: 0.82rem;
+    }
+    .status-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      background: #f9fbf9;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 3px 8px;
     }
     .grid {
       display: grid;
-      grid-template-columns: 1fr 1fr;
+      grid-template-columns: 1.05fr 0.95fr;
       gap: 20px;
     }
-    @media (max-width: 820px) {
+    @media (max-width: 860px) {
       .grid { grid-template-columns: 1fr; }
     }
     .card {
@@ -113,29 +141,45 @@ function renderHomePage(): string {
     .card h2 {
       margin: 0 0 12px 0;
       font-size: 1.15rem;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .ledger-wrap {
+      max-height: 410px;
+      overflow-y: auto;
     }
     table {
       width: 100%;
       border-collapse: collapse;
-      font-size: 0.92rem;
+      font-size: 0.9rem;
     }
     th, td {
       text-align: left;
       padding: 8px 6px;
       border-bottom: 1px solid var(--border);
-      vertical-align: top;
+      vertical-align: middle;
+    }
+    th {
+      position: sticky;
+      top: 0;
+      background: var(--card);
+      font-size: 0.82rem;
+      color: var(--muted);
+      text-transform: uppercase;
     }
     small { color: var(--muted); }
     .badge {
       display: inline-block;
       padding: 2px 8px;
       border-radius: 999px;
-      font-size: 0.78rem;
+      font-size: 0.76rem;
       font-weight: 600;
       white-space: nowrap;
     }
     .badge-ok { background: var(--ok-bg); color: var(--ok-fg); }
     .badge-warn { background: var(--warn-bg); color: var(--warn-fg); }
+    .badge-neutral { background: #eef3ee; color: var(--text); }
     .sim-controls {
       display: flex;
       gap: 10px;
@@ -233,30 +277,38 @@ function renderHomePage(): string {
   <div class="container">
     <header>
       <h1>Hisaab Kitaab</h1>
-      <p>Voice-first WhatsApp personal accountant for elderly users. Status: <strong>Running</strong></p>
+      <p>
+        Voice-first WhatsApp personal accountant for elderly users.
+        Active STT: <span class="badge ${sttConfigured ? 'badge-ok' : 'badge-warn'}">${escapeHtml(activeStt)}</span>
+        <small>${escapeHtml(sttOverrideLabel)}</small>
+      </p>
+      <div class="status-bar">
+        ${statusChips}
+      </div>
     </header>
 
     <div class="grid">
       <section class="card">
-        <h2>Service Configuration</h2>
-        <p style="margin-top:0;color:var(--muted);font-size:0.9rem;">
-          Active STT provider:
-          <span class="badge ${sttConfigured ? 'badge-ok' : 'badge-warn'}">${escapeHtml(activeStt)}</span>
-          <small>${escapeHtml(sttOverrideLabel)}</small>
-          &nbsp;|&nbsp; Ledger: <strong>${ledgerCount} payments</strong> (<a href="/api/payments">/api/payments</a>)
-        </p>
-        <table>
-          <thead>
-            <tr>
-              <th>Service</th>
-              <th>Status</th>
-              <th>Notes</th>
-            </tr>
-          </thead>
-          <tbody>
-            ${statusRows}
-          </tbody>
-        </table>
+        <h2>
+          <span>Payment Ledger (${payments.length})</span>
+          <small><a href="/api/payments">JSON</a></small>
+        </h2>
+        <div class="ledger-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Date</th>
+                <th>Payee</th>
+                <th>Method</th>
+                <th>Amount</th>
+                <th>Source</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${ledgerRows}
+            </tbody>
+          </table>
+        </div>
       </section>
 
       <section class="card">
@@ -507,5 +559,61 @@ export function registerWebRoutes(app: Express): void {
   app.get('/api/payments', (_req: Request, res: Response) => {
     const payments = listPayments(getDb(), 200);
     res.json({ count: payments.length, payments });
+  });
+
+  app.post('/api/sms', (req: Request, res: Response) => {
+    const body = req.body as { text?: unknown; sms?: unknown; body?: unknown };
+    const rawText =
+      typeof body?.text === 'string'
+        ? body.text
+        : typeof body?.sms === 'string'
+          ? body.sms
+          : typeof body?.body === 'string'
+            ? body.body
+            : '';
+
+    if (!rawText.trim()) {
+      res.status(400).json({ error: 'SMS text is required in "text" field' });
+      return;
+    }
+
+    const parsed = parseBankSms(rawText);
+    if (parsed.type === 'ignored') {
+      res.json({ status: 'ignored', reason: parsed.reason });
+      return;
+    }
+
+    const db = getDb();
+    const result = insertPayment(db, {
+      amount: parsed.amount,
+      payee: parsed.payee,
+      method: parsed.method,
+      date: parsed.date,
+      source: 'sms',
+      reference: parsed.reference,
+      confirmed: 1,
+    });
+
+    if (result.duplicate) {
+      res.json({
+        status: 'duplicate',
+        reference: parsed.reference,
+        existingId: result.id,
+      });
+      return;
+    }
+
+    res.status(201).json({
+      status: 'saved',
+      id: result.id,
+      payment: {
+        amount: parsed.amount,
+        payee: parsed.payee,
+        method: parsed.method,
+        date: parsed.date,
+        reference: parsed.reference,
+        last4: parsed.last4,
+      },
+    });
   });
 }

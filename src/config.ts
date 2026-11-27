@@ -88,10 +88,10 @@ export function getServiceStatuses(): ServiceStatus[] {
       description: 'Fallback speech-to-text provider for WhatsApp voice notes',
     },
     {
-      name: 'Gemini NLU Parser',
+      name: 'Sarvam NLU Parser',
       envKey: 'LLM_API_KEY',
-      value: config.llmApiKey,
-      description: 'Optional Google Gemini API key; falls back to built-in rule-based parser when unset',
+      value: config.llmApiKey || config.sarvamApiKey,
+      description: 'Uses Sarvam AI (sarvam-105b-conversations) when set; falls back to rules',
     },
   ];
 

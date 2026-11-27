@@ -23,7 +23,9 @@ export interface ParsedQuery {
 
 const KNOWN_PAYEE_ALIASES: Array<{ pattern: RegExp; canonical: string }> = [
   { pattern: /\b(electricity\s*bill|light\s*bill|power\s*bill|bijli(\s*ka)?\s*bill|bijli|bescom|msedcl)\b/i, canonical: 'electricity bill' },
-  { pattern: /(बिजली(\s*का)?\s*बिल|लाइट\s*बिल|बीजली)/, canonical: 'electricity bill' },
+  { pattern: /(बिजली(\s*का)?\s*बिल|लाइट\s*बिल|बीजली|वीज\s*बिल)/, canonical: 'electricity bill' },
+  { pattern: /\b(water\s*bill|pani(\s*ka)?\s*bill|paani(\s*ka)?\s*bill)\b/i, canonical: 'water bill' },
+  { pattern: /(पानी(\s*का)?\s*बिल|पाणी(\s*चे)?\s*बिल)/, canonical: 'water bill' },
   { pattern: /\b(medical\s*shop|medicine|pharmacy|chemist|dawai|dava|apollo)\b/i, canonical: 'medical shop' },
   { pattern: /(मेडिकल|दवाई|दवा)/, canonical: 'medical shop' },
   { pattern: /\b(groceries|grocery|sabzi|kirana|rashan|fresh\s*mart)\b/i, canonical: 'groceries' },
@@ -83,6 +85,18 @@ export function extractPayee(text: string): string | null {
     if (alias.pattern.test(text)) {
       return alias.canonical;
     }
+  }
+
+  // English/Hinglish "<thing> bill" pattern (e.g. "gas bill", "pani bill", "water bill")
+  const billMatch = text.match(/\b([a-zA-Z]{2,20}\s+bill)\b/i);
+  if (billMatch && billMatch[1]) {
+    return billMatch[1].trim();
+  }
+
+  // Hindi "<thing> बिल" pattern (e.g. "पानी बिल", "गैस बिल")
+  const hiBillMatch = text.match(/([\u0900-\u097F]{2,20}(?:\s+का)?\s+बिल)/);
+  if (hiBillMatch && hiBillMatch[1]) {
+    return hiBillMatch[1].trim();
   }
 
   // English patterns: "pay Rahul 500", "gave Sunita 700", "paid to Amit", "for electricity"

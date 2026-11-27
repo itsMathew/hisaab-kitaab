@@ -1,7 +1,7 @@
 import { config } from '../config';
 import { isSupportedLanguage } from '../i18n/types';
 import { resolveDateRange } from './dates';
-import { detectScriptLanguage, Intent, normalizePayeeAlias, ParsedQuery } from './ruleParser';
+import { detectScriptLanguage, extractPayee, Intent, normalizePayeeAlias, ParsedQuery } from './ruleParser';
 
 const VALID_INTENTS = new Set<Intent>([
   'log_cash',
@@ -14,28 +14,22 @@ const VALID_INTENTS = new Set<Intent>([
   'unknown',
 ]);
 
-const DEFAULT_GEMINI_MODEL = 'gemini-3.8-flash';
 const DEFAULT_SARVAM_CHAT_MODEL = 'sarvam-105b-conversations';
 const SARVAM_CHAT_ENDPOINT = 'https://api.sarvam.ai/v1/chat/completions';
 
 const SYSTEM_INSTRUCTION = [
   'Extract intent and slots for a personal payment ledger (English, Hindi, Marathi, Malayalam, or Hinglish).',
+  'IMPORTANT: Always translate and normalize "payee" into simple canonical English (e.g., "pani bill" or "पानी बिल" -> "water bill", "light bill" or "बिजली बिल" -> "electricity bill", "राहुल" -> "Rahul", "दवाई" -> "medical shop", "किराना" -> "groceries").',
   'Return ONLY a JSON object with keys:',
   '- intent: one of log_cash, check_payment, total_spent, breakdown, confirm_yes, confirm_no, change_language, unknown',
   '- amount: integer or null',
-  '- payee: string or null',
+  '- payee: canonical English person, shop, or bill name, or null if none',
   '- datePhrase: one of today, yesterday, last_week, this_month, or null',
-  '- targetLanguage: one of hi, en, mr, ml, or null',
+  '- targetLanguage: one of hi, en, mr, ml, or null (only for change_language intent)',
 ].join('\n');
-
-export function buildGeminiEndpoint(apiKey: string, model = DEFAULT_GEMINI_MODEL): string {
-  const chosenModel = process.env.GEMINI_MODEL?.trim() || model;
-  return `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(chosenModel)}:generateContent?key=${encodeURIComponent(apiKey)}`;
-}
 
 function parseJsonSlots(rawJsonText: string, originalText: string, now: Date): ParsedQuery | null {
   try {
-    // Strip optional markdown code fences if a model wraps JSON
     const cleaned = rawJsonText
       .trim()
       .replace(/^```(?:json)?\s*/i, '')
@@ -56,7 +50,12 @@ function parseJsonSlots(rawJsonText: string, originalText: string, now: Date): P
       typeof parsed.amount === 'number' && Number.isFinite(parsed.amount)
         ? Math.round(parsed.amount)
         : null;
-    const rawPayee = typeof parsed.payee === 'string' && parsed.payee.trim() ? parsed.payee.trim() : null;
+    const rawPayee =
+      typeof parsed.payee === 'string' &&
+      parsed.payee.trim() &&
+      !/^(null|none|n\/a|unknown)$/i.test(parsed.payee.trim())
+        ? parsed.payee.trim()
+        : extractPayee(originalText);
     const payee = rawPayee ? normalizePayeeAlias(rawPayee) : null;
     const datePhrase = typeof parsed.datePhrase === 'string' ? parsed.datePhrase : '';
     const dateRange = datePhrase ? resolveDateRange(datePhrase.replace('_', ' '), now) : null;
@@ -78,54 +77,20 @@ function parseJsonSlots(rawJsonText: string, originalText: string, now: Date): P
   }
 }
 
-async function callGemini(
+export async function parseWithLlm(
   text: string,
-  apiKey: string,
-  now: Date,
-  fetchFn: typeof fetch
-): Promise<ParsedQuery | null> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 8000);
-
-  try {
-    const response = await fetchFn(buildGeminiEndpoint(apiKey), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents: [
-          {
-            role: 'user',
-            parts: [{ text: `${SYSTEM_INSTRUCTION}\n\nUser message: ${text}` }],
-          },
-        ],
-        generationConfig: {
-          temperature: 0,
-          responseMimeType: 'application/json',
-        },
-      }),
-      signal: controller.signal,
-    });
-
-    if (!response.ok) return null;
-
-    const payload = (await response.json()) as {
-      candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-    };
-    const content = payload.candidates?.[0]?.content?.parts?.[0]?.text;
-    return content ? parseJsonSlots(content, text, now) : null;
-  } catch {
-    return null;
-  } finally {
-    clearTimeout(timer);
+  now = new Date(),
+  options?: {
+    sarvamApiKey?: string;
+    fetchFn?: typeof fetch;
   }
-}
-
-async function callSarvamChat(
-  text: string,
-  apiKey: string,
-  now: Date,
-  fetchFn: typeof fetch
 ): Promise<ParsedQuery | null> {
+  const apiKey = (options?.sarvamApiKey ?? (config.llmApiKey || config.sarvamApiKey)).trim();
+  if (!apiKey) {
+    return null;
+  }
+
+  const fetchFn = options?.fetchFn ?? fetch;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 8000);
 
@@ -147,7 +112,7 @@ async function callSarvamChat(
       }),
       signal: controller.signal,
     });
-    // console.log('Sarvam response status:', response.status, response.body);
+
     if (!response.ok) return null;
 
     const payload = (await response.json()) as {
@@ -160,30 +125,4 @@ async function callSarvamChat(
   } finally {
     clearTimeout(timer);
   }
-}
-
-export async function parseWithLlm(
-  text: string,
-  now = new Date(),
-  options?: {
-    geminiApiKey?: string;
-    sarvamApiKey?: string;
-    fetchFn?: typeof fetch;
-  }
-): Promise<ParsedQuery | null> {
-  const geminiKey = (options?.geminiApiKey ?? config.llmApiKey).trim();
-  const sarvamKey = (options?.sarvamApiKey ?? config.sarvamApiKey).trim();
-  const fetchFn = options?.fetchFn ?? fetch;
-
-  if (geminiKey) {
-    const geminiRes = await callGemini(text, geminiKey, now, fetchFn);
-    if (geminiRes) return geminiRes;
-  }
-
-  if (sarvamKey) {
-    const sarvamRes = await callSarvamChat(text, sarvamKey, now, fetchFn);
-    if (sarvamRes) return sarvamRes;
-  }
-
-  return null;
 }

@@ -162,49 +162,7 @@ test('unknown input suggests sending text after two failures', async () => {
   db.close();
 });
 
-test('parseWithLlm calls Gemini generateContent and parses JSON slots', async () => {
-  let calledUrl = '';
-  const mockFetch: typeof fetch = async (url) => {
-    calledUrl = String(url);
-    return new Response(
-      JSON.stringify({
-        candidates: [
-          {
-            content: {
-              parts: [
-                {
-                  text: JSON.stringify({
-                    intent: 'check_payment',
-                    amount: 500,
-                    payee: 'Rahul',
-                    datePhrase: 'last_week',
-                    targetLanguage: null,
-                  }),
-                },
-              ],
-            },
-          },
-        ],
-      }),
-      { status: 200 }
-    );
-  };
-
-  const parsed = await parseWithLlm('kya rahul ko 500 bheje pichle hafte', new Date(2026, 10, 27), {
-    geminiApiKey: 'AIzaFakeGeminiKey',
-    sarvamApiKey: '',
-    fetchFn: mockFetch,
-  });
-
-  assert.ok(calledUrl.includes('generativelanguage.googleapis.com'));
-  assert.ok(calledUrl.includes(':generateContent'));
-  assert.equal(parsed?.intent, 'check_payment');
-  assert.equal(parsed?.amount, 500);
-  assert.equal(parsed?.payee, 'Rahul');
-  assert.equal(parsed?.dateRange?.label, 'last_week');
-});
-
-test('parseWithLlm uses Sarvam Chat Completions when SARVAM_API_KEY is set and LLM_API_KEY is unset', async () => {
+test('parseWithLlm uses Sarvam Chat Completions when SARVAM_API_KEY is set', async () => {
   let calledUrl = '';
   let capturedHeaders: Record<string, string> = {};
   let capturedBody: { model?: string } = {};
@@ -227,7 +185,6 @@ test('parseWithLlm uses Sarvam Chat Completions when SARVAM_API_KEY is set and L
   };
 
   const parsed = await parseWithLlm('is mahine Sunita ko kitna diya', new Date(2026, 10, 27), {
-    geminiApiKey: '',
     sarvamApiKey: 'sarvam-key-123',
     fetchFn: mockFetch,
   });
@@ -238,4 +195,64 @@ test('parseWithLlm uses Sarvam Chat Completions when SARVAM_API_KEY is set and L
   assert.equal(parsed?.intent, 'total_spent');
   assert.equal(parsed?.payee, 'Sunita');
   assert.equal(parsed?.dateRange?.label, 'this_month');
+});
+
+test('Hindi Devanagari payee from LLM or rules matches English DB ledger', async () => {
+  const db = createTestDb();
+  const res = await handleIncomingTextMessage({
+    userId: 'u-hi-rahul',
+    text: 'क्या मैंने राहुल को 500 दिए?',
+    preferredLanguage: 'hi',
+    db,
+  });
+  assert.match(res.reply, /Rahul Sharma/);
+  assert.match(res.reply, /500/);
+  db.close();
+});
+
+test('asking about pani bill after gas bill does not reuse gas bill', async () => {
+  const db = createTestDb();
+  const r1 = await handleIncomingTextMessage({
+    userId: 'u-bills',
+    text: 'gas bill?',
+    preferredLanguage: 'en',
+    db,
+  });
+  assert.match(r1.reply, /gas bill/i);
+
+  const r2 = await handleIncomingTextMessage({
+    userId: 'u-bills',
+    text: 'pani bill?',
+    preferredLanguage: 'en',
+    db,
+  });
+  assert.match(r2.reply, /water bill|pani bill/i);
+  assert.ok(!/gas bill/i.test(r2.reply));
+  db.close();
+});
+
+test('logging water bill 2k can be queried as pani bill', async () => {
+  const db = createTestDb();
+  await handleIncomingTextMessage({
+    userId: 'u-water',
+    text: 'I paid water bill 2k cash today',
+    preferredLanguage: 'en',
+    db,
+  });
+  await handleIncomingTextMessage({
+    userId: 'u-water',
+    text: 'yes',
+    preferredLanguage: 'en',
+    db,
+  });
+
+  const res = await handleIncomingTextMessage({
+    userId: 'u-water',
+    text: 'pani bill?',
+    preferredLanguage: 'en',
+    db,
+  });
+  assert.match(res.reply, /2,000/);
+  assert.match(res.reply, /water bill/i);
+  db.close();
 });
