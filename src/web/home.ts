@@ -638,39 +638,13 @@ export function registerWebRoutes(app: Express): void {
     const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
 
     const db = getDb();
-    const pairedUserId = token ? findUserByPairingCode(db, token) : null;
-
-    const body = req.body as { whatsappNumber?: unknown; payments?: unknown };
-    let targetUserId = '';
-
-    if (pairedUserId) {
-      targetUserId = pairedUserId;
-    } else if (config.pairingCode) {
-      const tokenBuf = Buffer.from(token, 'utf8');
-      const expectedBuf = Buffer.from(config.pairingCode, 'utf8');
-      if (
-        !token ||
-        tokenBuf.length !== expectedBuf.length ||
-        !crypto.timingSafeEqual(tokenBuf, expectedBuf)
-      ) {
-        res.status(401).json({ error: 'Unauthorized' });
-        return;
-      }
-      const whatsappNumber =
-        typeof body?.whatsappNumber === 'string' ? body.whatsappNumber.trim() : '';
-      if (!/^\d{8,15}$/.test(whatsappNumber)) {
-        res.status(400).json({ error: 'whatsappNumber must be 8-15 digits' });
-        return;
-      }
-      targetUserId = whatsappNumber;
-    } else if (!token) {
-      res.status(503).json({ error: 'key not set' });
-      return;
-    } else {
+    const targetUserId = token ? findUserByPairingCode(db, token) : null;
+    if (!targetUserId) {
       res.status(401).json({ error: 'Unauthorized' });
       return;
     }
 
+    const body = req.body as { payments?: unknown };
     if (!Array.isArray(body?.payments)) {
       res.status(400).json({ error: 'payments must be an array' });
       return;

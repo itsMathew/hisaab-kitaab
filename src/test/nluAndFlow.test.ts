@@ -169,7 +169,7 @@ test('unknown input suggests sending text after two failures', async () => {
 
   const second = await handleIncomingTextMessage({
     userId: 'u-fail',
-    text: 'hmmmmm',
+    text: 'qwerty asdfg',
     preferredLanguage: 'en',
     db,
   });
