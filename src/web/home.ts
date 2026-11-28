@@ -556,13 +556,21 @@ export function registerWebRoutes(app: Express): void {
     res.json(result);
   });
 
-  app.get('/api/payments', (_req: Request, res: Response) => {
-    const payments = listPayments(getDb(), 200);
+  app.get('/api/payments', (req: Request, res: Response) => {
+    const userId =
+      typeof req.query.userId === 'string' && req.query.userId.trim()
+        ? req.query.userId.trim()
+        : undefined;
+    const payments = listPayments(getDb(), 200, userId);
     res.json({ count: payments.length, payments });
   });
 
   app.post('/api/sms', (req: Request, res: Response) => {
-    const body = req.body as { text?: unknown; sms?: unknown; body?: unknown };
+    const body = req.body as { text?: unknown; sms?: unknown; body?: unknown; userId?: unknown };
+    const userId =
+      typeof body?.userId === 'string' && body.userId.trim()
+        ? body.userId.trim()
+        : undefined;
     const rawText =
       typeof body?.text === 'string'
         ? body.text
@@ -585,6 +593,7 @@ export function registerWebRoutes(app: Express): void {
 
     const db = getDb();
     const result = insertPayment(db, {
+      userId,
       amount: parsed.amount,
       payee: parsed.payee,
       method: parsed.method,

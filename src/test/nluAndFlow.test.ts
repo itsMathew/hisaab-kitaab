@@ -103,7 +103,7 @@ test('cash confirmation flow saves only on yes and discards on no', async () => 
     db,
   });
   assert.match(saved.reply, /Saved: ₹700 cash to Sunita/i);
-  assert.equal(checkPayment(db, { payee: 'Sunita', amount: 700 }).length, 1);
+  assert.equal(checkPayment(db, { userId: 'u-cash', payee: 'Sunita', amount: 700 }).length, 1);
 
   // Test discard on "no"
   await handleIncomingTextMessage({
@@ -119,7 +119,7 @@ test('cash confirmation flow saves only on yes and discards on no', async () => 
     db,
   });
   assert.match(discarded.reply, /didn't save/i);
-  assert.equal(checkPayment(db, { payee: 'Rahul', amount: 300 }).length, 0);
+  assert.equal(checkPayment(db, { userId: 'u-cash', payee: 'Rahul', amount: 300 }).length, 0);
 
   db.close();
 });
@@ -127,7 +127,7 @@ test('cash confirmation flow saves only on yes and discards on no', async () => 
 test('disambiguation asks which payee when multiple match', async () => {
   const db = await createTestDb();
   const res = await handleIncomingTextMessage({
-    userId: 'u-multi',
+    userId: 'simulator-user',
     text: 'Did I pay groceries?',
     preferredLanguage: 'en',
     db,
@@ -140,14 +140,14 @@ test('disambiguation asks which payee when multiple match', async () => {
 test('follow-up question reuses last payee from context', async () => {
   const db = await createTestDb();
   await handleIncomingTextMessage({
-    userId: 'u-ctx',
+    userId: 'simulator-user',
     text: 'How much did I pay Sunita this month?',
     preferredLanguage: 'en',
     db,
   });
 
   const followUp = await handleIncomingTextMessage({
-    userId: 'u-ctx',
+    userId: 'simulator-user',
     text: 'How much total?',
     preferredLanguage: 'en',
     db,
@@ -215,7 +215,7 @@ test('parseWithLlm uses Sarvam Chat Completions when SARVAM_API_KEY is set', asy
 test('Hindi Devanagari payee from LLM or rules matches English DB ledger', async () => {
   const db = await createTestDb();
   const res = await handleIncomingTextMessage({
-    userId: 'u-hi-rahul',
+    userId: 'simulator-user',
     text: 'क्या मैंने राहुल को 500 दिए?',
     preferredLanguage: 'hi',
     db,
@@ -275,7 +275,7 @@ test('logging water bill 2k can be queried as pani bill', async () => {
 test('specific month duration query filters payments to that month', async () => {
   const db = await createTestDb();
   const octRes = await handleIncomingTextMessage({
-    userId: 'u-oct',
+    userId: 'simulator-user',
     text: 'How much did I pay Rahul in October?',
     preferredLanguage: 'en',
     db,
@@ -283,7 +283,7 @@ test('specific month duration query filters payments to that month', async () =>
   assert.match(octRes.reply, /don't see a payment/i);
 
   const novRes = await handleIncomingTextMessage({
-    userId: 'u-oct',
+    userId: 'simulator-user',
     text: 'How much did I pay Rahul in November?',
     preferredLanguage: 'en',
     db,
@@ -297,7 +297,7 @@ test('Marathi and Malayalam language switching and replies work end-to-end', asy
 
   // Switch to Marathi
   const mrSwitch = await handleIncomingTextMessage({
-    userId: 'u-lang',
+    userId: 'simulator-user',
     text: 'मराठी',
     db,
   });
@@ -306,7 +306,7 @@ test('Marathi and Malayalam language switching and replies work end-to-end', asy
 
   // Devanagari query now replies in Marathi (using saved preference)
   const mrQuery = await handleIncomingTextMessage({
-    userId: 'u-lang',
+    userId: 'simulator-user',
     text: 'मी राहुल ला 500 दिले का?',
     db,
   });
@@ -316,7 +316,7 @@ test('Marathi and Malayalam language switching and replies work end-to-end', asy
 
   // Malayalam script is unambiguous and replies in Malayalam
   const mlQuery = await handleIncomingTextMessage({
-    userId: 'u-lang',
+    userId: 'simulator-user',
     text: 'രാഹുൽ 500 കൊടുത്തോ?',
     db,
   });
@@ -337,5 +337,31 @@ test('greeting "Hi" in English replies with greeting in English, not Hindi switc
   });
   assert.equal(res.language, 'en');
   assert.match(res.reply, /Namaste/i);
+  db.close();
+});
+
+test('phonetic/fuzzy payee matching finds Mathew when queried as Matthew', async () => {
+  const db = await createTestDb();
+  await handleIncomingTextMessage({
+    userId: 'u-mat',
+    text: 'paid mathew 100 cash today',
+    preferredLanguage: 'en',
+    db,
+  });
+  await handleIncomingTextMessage({
+    userId: 'u-mat',
+    text: 'yes',
+    preferredLanguage: 'en',
+    db,
+  });
+
+  const res = await handleIncomingTextMessage({
+    userId: 'u-mat',
+    text: 'Did I pay Matthew?',
+    preferredLanguage: 'en',
+    db,
+  });
+  assert.match(res.reply, /100/);
+  assert.match(res.reply, /mathew/i);
   db.close();
 });

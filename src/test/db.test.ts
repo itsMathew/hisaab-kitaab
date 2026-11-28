@@ -99,3 +99,21 @@ test('user state and pending cash persist per user', async () => {
   assert.equal(getPendingCash(db, 'user-1'), null);
   db.close();
 });
+
+test('payments are isolated per userId while simulator-user keeps global seeded store', async () => {
+  const db = await createTestDb();
+  insertPayment(db, {
+    userId: '918369934399',
+    amount: 250,
+    payee: 'Chaiwala',
+    method: 'cash',
+    date: '2026-11-28',
+    source: 'voice',
+  });
+
+  assert.equal(checkPayment(db, { userId: '918369934399', payee: 'Rahul' }).length, 0);
+  assert.equal(checkPayment(db, { userId: '918369934399', payee: 'Chaiwala' }).length, 1);
+  assert.equal(checkPayment(db, { userId: '919999999999', payee: 'Chaiwala' }).length, 0);
+  assert.equal(checkPayment(db, { payee: 'Rahul' }).length, 1); // simulator-user global store
+  db.close();
+});

@@ -144,6 +144,7 @@ export async function handleIncomingTextMessage(
   if (pending) {
     if (parsed.intent === 'confirm_yes') {
       insertPayment(db, {
+        userId: input.userId,
         amount: pending.amount,
         payee: pending.payee,
         method: 'cash',
@@ -186,14 +187,14 @@ export async function handleIncomingTextMessage(
   }
 
   if (parsed.intent === 'check_payment' || parsed.intent === 'total_spent') {
-    const payee = parsed.payee ?? userState.last_payee;
+    let payee = parsed.payee ?? userState.last_payee;
     const dateFrom =
       parsed.dateRange?.from ?? (parsed.payee ? undefined : userState.last_date_from ?? undefined);
     const dateTo =
       parsed.dateRange?.to ?? (parsed.payee ? undefined : userState.last_date_to ?? undefined);
 
     if (payee) {
-      const matches = findMatchingPayees(db, payee);
+      const matches = findMatchingPayees(db, payee, input.userId);
       if (matches.length > 1) {
         updateUserContext(db, input.userId, {
           lastPayee: payee,
@@ -206,6 +207,9 @@ export async function handleIncomingTextMessage(
           language: lang,
         };
       }
+      if (matches.length === 1) {
+        payee = matches[0];
+      }
     }
 
     updateUserContext(db, input.userId, {
@@ -217,6 +221,7 @@ export async function handleIncomingTextMessage(
 
     if (parsed.intent === 'check_payment') {
       const rows = checkPayment(db, {
+        userId: input.userId,
         payee: payee ?? undefined,
         amount: parsed.amount ?? undefined,
         dateFrom,
@@ -232,6 +237,7 @@ export async function handleIncomingTextMessage(
     }
 
     const totalRes = getTotalSpent(db, {
+      userId: input.userId,
       payee: payee ?? undefined,
       dateFrom,
       dateTo,
@@ -250,7 +256,7 @@ export async function handleIncomingTextMessage(
       lastDateTo: dateTo ?? null,
     });
     resetSttFailures(db, input.userId);
-    const result = getBreakdown(db, { dateFrom, dateTo });
+    const result = getBreakdown(db, { userId: input.userId, dateFrom, dateTo });
     return {
       reply: tpl.breakdown(result.items, result.grandTotal, parsed.dateRange?.label),
       language: lang,

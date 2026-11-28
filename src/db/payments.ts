@@ -3,8 +3,11 @@ import { SqliteDb } from './sqlite';
 export type PaymentMethod = 'upi' | 'bank' | 'cash';
 export type PaymentSource = 'sms' | 'voice' | 'seed';
 
+export const DEFAULT_USER_ID = 'simulator-user';
+
 export interface PaymentRow {
   id: number;
+  user_id: string;
   amount: number;
   payee: string;
   payee_nickname: string | null;
@@ -16,6 +19,7 @@ export interface PaymentRow {
 }
 
 export interface NewPaymentInput {
+  userId?: string;
   amount: number;
   payee: string;
   payee_nickname?: string | null;
@@ -27,6 +31,7 @@ export interface NewPaymentInput {
 }
 
 export interface PaymentFilter {
+  userId?: string;
   payee?: string;
   amount?: number;
   dateFrom?: string;
@@ -40,8 +45,9 @@ export interface BreakdownItem {
 }
 
 function buildFilterWhere(filter: PaymentFilter): { sql: string; params: unknown[] } {
-  const clauses: string[] = ['confirmed = 1'];
-  const params: unknown[] = [];
+  const userId = filter.userId ?? DEFAULT_USER_ID;
+  const clauses: string[] = ['confirmed = 1', 'user_id = ?'];
+  const params: unknown[] = [userId];
 
   if (filter.payee && filter.payee.trim()) {
     const pattern = `%${filter.payee.trim().toLowerCase()}%`;
@@ -64,25 +70,122 @@ function buildFilterWhere(filter: PaymentFilter): { sql: string; params: unknown
   return { sql: clauses.join(' AND '), params };
 }
 
-export function listPayments(db: SqliteDb, limit = 100): PaymentRow[] {
+export function listPayments(
+  db: SqliteDb,
+  limit = 100,
+  userId = DEFAULT_USER_ID
+): PaymentRow[] {
   return db
-    .prepare('SELECT * FROM payments ORDER BY date DESC, id DESC LIMIT ?')
-    .all(limit) as PaymentRow[];
+    .prepare('SELECT * FROM payments WHERE user_id = ? ORDER BY date DESC, id DESC LIMIT ?')
+    .all(userId, limit) as PaymentRow[];
 }
 
-export function findMatchingPayees(db: SqliteDb, payeeQuery: string): string[] {
+function phoneticKey(input: string): string {
+  return input
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, '')
+    .replace(/ee/g, 'i')
+    .replace(/oo/g, 'u')
+    .replace(/aa/g, 'a')
+    .replace(/ph/g, 'f')
+    .replace(/w/g, 'v')
+    .replace(/sh/g, 's')
+    .replace(/th/g, 't')
+    .replace(/dh/g, 'd')
+    .replace(/kh/g, 'k')
+    .replace(/gh/g, 'g')
+    .replace(/(.)\1+/g, '$1');
+}
+
+function levenshtein(a: string, b: string): number {
+  const m = a.length;
+  const n = b.length;
+  const dp: number[] = Array.from({ length: n + 1 }, (_, j) => j);
+  for (let i = 1; i <= m; i++) {
+    let prev = dp[0];
+    dp[0] = i;
+    for (let j = 1; j <= n; j++) {
+      const temp = dp[j];
+      if (a[i - 1] === b[j - 1]) {
+        dp[j] = prev;
+      } else {
+        dp[j] = 1 + Math.min(prev, dp[j], dp[j - 1]);
+      }
+      prev = temp;
+    }
+  }
+  return dp[n];
+}
+
+function isFuzzyTokenMatch(queryToken: string, candidateToken: string): boolean {
+  const qNorm = queryToken.toLowerCase().replace(/[^a-z0-9]/g, '');
+  const cNorm = candidateToken.toLowerCase().replace(/[^a-z0-9]/g, '');
+  if (!qNorm || !cNorm) return false;
+  if (qNorm === cNorm) return true;
+
+  const qPhon = phoneticKey(qNorm);
+  const cPhon = phoneticKey(cNorm);
+  if (qPhon && qPhon === cPhon) return true;
+
+  if (qNorm[0] !== cNorm[0]) return false;
+  const maxLen = Math.max(qNorm.length, cNorm.length);
+  const dist = levenshtein(qPhon, cPhon);
+  if (maxLen >= 6) return dist <= 2;
+  if (maxLen >= 4) return dist <= 1;
+  return false;
+}
+
+const GENERIC_PAYEE_WORDS = new Set(['bill', 'shop', 'mart', 'store', 'devi', 'sharma', 'kumar']);
+
+export function findMatchingPayees(
+  db: SqliteDb,
+  payeeQuery: string,
+  userId = DEFAULT_USER_ID
+): string[] {
   const trimmed = payeeQuery.trim().toLowerCase();
   if (!trimmed) return [];
   const pattern = `%${trimmed}%`;
   const rows = db
     .prepare(
       `SELECT DISTINCT payee FROM payments
-       WHERE confirmed = 1
+       WHERE confirmed = 1 AND user_id = ?
          AND (LOWER(payee) LIKE ? OR LOWER(COALESCE(payee_nickname, '')) LIKE ?)
        ORDER BY payee ASC`
     )
-    .all(pattern, pattern) as Array<{ payee: string }>;
-  return rows.map((r) => r.payee);
+    .all(userId, pattern, pattern) as Array<{ payee: string }>;
+
+  if (rows.length > 0) {
+    return rows.map((r) => r.payee);
+  }
+
+  // Fallback: phonetic / typo-tolerant matching across distinct payees
+  const queryTokens = trimmed
+    .split(/\s+/)
+    .filter((t) => t.length >= 2 && !GENERIC_PAYEE_WORDS.has(t));
+  if (queryTokens.length === 0) return [];
+
+  const allPayees = db
+    .prepare(
+      'SELECT DISTINCT payee, payee_nickname FROM payments WHERE confirmed = 1 AND user_id = ? ORDER BY payee ASC'
+    )
+    .all(userId) as Array<{ payee: string; payee_nickname: string | null }>;
+
+  const matched: string[] = [];
+  for (const row of allPayees) {
+    const candidateTokens = `${row.payee} ${row.payee_nickname ?? ''}`
+      .toLowerCase()
+      .split(/[\s,()]+/)
+      .filter((t) => t.length >= 2 && !GENERIC_PAYEE_WORDS.has(t));
+
+    const allQueryTokensMatch = queryTokens.every((qt) =>
+      candidateTokens.some((ct) => isFuzzyTokenMatch(qt, ct))
+    );
+    if (allQueryTokensMatch) {
+      matched.push(row.payee);
+    }
+  }
+
+  return matched;
 }
 
 export function checkPayment(db: SqliteDb, filter: PaymentFilter): PaymentRow[] {
@@ -105,7 +208,7 @@ export function getTotalSpent(
 
 export function getBreakdown(
   db: SqliteDb,
-  filter: Pick<PaymentFilter, 'dateFrom' | 'dateTo'>
+  filter: Pick<PaymentFilter, 'userId' | 'dateFrom' | 'dateTo'>
 ): { items: BreakdownItem[]; grandTotal: number } {
   const { sql, params } = buildFilterWhere(filter);
   const items = db
@@ -126,12 +229,13 @@ export function insertPayment(
   db: SqliteDb,
   input: NewPaymentInput
 ): { inserted: boolean; id?: number; duplicate?: boolean } {
+  const userId = input.userId?.trim() || DEFAULT_USER_ID;
   const ref = input.reference?.trim() || null;
 
   if (ref) {
     const existing = db
-      .prepare('SELECT id FROM payments WHERE reference = ? LIMIT 1')
-      .get(ref) as { id: number } | undefined;
+      .prepare('SELECT id FROM payments WHERE user_id = ? AND reference = ? LIMIT 1')
+      .get(userId, ref) as { id: number } | undefined;
     if (existing) {
       return { inserted: false, duplicate: true, id: existing.id };
     }
@@ -139,10 +243,11 @@ export function insertPayment(
 
   const info = db
     .prepare(
-      `INSERT INTO payments (amount, payee, payee_nickname, method, date, source, reference, confirmed)
-       VALUES (@amount, @payee, @payee_nickname, @method, @date, @source, @reference, @confirmed)`
+      `INSERT INTO payments (user_id, amount, payee, payee_nickname, method, date, source, reference, confirmed)
+       VALUES (@user_id, @amount, @payee, @payee_nickname, @method, @date, @source, @reference, @confirmed)`
     )
     .run({
+      user_id: userId,
       amount: Math.round(input.amount),
       payee: input.payee.trim(),
       payee_nickname: input.payee_nickname?.trim() || null,

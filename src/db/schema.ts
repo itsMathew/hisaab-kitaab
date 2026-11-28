@@ -19,6 +19,7 @@ export function createTables(db: SqliteDb): void {
   db.exec(`
     CREATE TABLE IF NOT EXISTS payments (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id TEXT NOT NULL DEFAULT 'simulator-user',
       amount INTEGER NOT NULL,
       payee TEXT NOT NULL,
       payee_nickname TEXT,
@@ -28,10 +29,6 @@ export function createTables(db: SqliteDb): void {
       reference TEXT,
       confirmed INTEGER NOT NULL DEFAULT 1
     );
-
-    CREATE UNIQUE INDEX IF NOT EXISTS idx_payments_reference
-      ON payments(reference)
-      WHERE reference IS NOT NULL AND reference != '';
 
     CREATE INDEX IF NOT EXISTS idx_payments_date ON payments(date);
     CREATE INDEX IF NOT EXISTS idx_payments_payee ON payments(payee);
@@ -53,6 +50,20 @@ export function createTables(db: SqliteDb): void {
       date TEXT NOT NULL,
       created_at TEXT NOT NULL
     );
+  `);
+
+  // Migrate existing DBs created before user_id was added
+  const cols = db.prepare('PRAGMA table_info(payments)').all() as Array<{ name: string }>;
+  if (!cols.some((c) => c.name === 'user_id')) {
+    db.exec(`ALTER TABLE payments ADD COLUMN user_id TEXT NOT NULL DEFAULT 'simulator-user';`);
+  }
+
+  db.exec(`
+    DROP INDEX IF EXISTS idx_payments_reference;
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_payments_user_reference
+      ON payments(user_id, reference)
+      WHERE reference IS NOT NULL AND reference != '';
+    CREATE INDEX IF NOT EXISTS idx_payments_user_id ON payments(user_id);
   `);
 }
 

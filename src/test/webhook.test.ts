@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import test from 'node:test';
 import { config } from '../config';
-import { closeDb, createTestDb, initDb } from '../db';
+import { closeDb, createTestDb, getDb, initDb, insertPayment } from '../db';
 import { createApp } from '../index';
 import { verifyWebhookSignature } from '../whatsapp/cloudApi';
 import { processWebhookPayload } from '../whatsapp/webhook';
@@ -17,8 +17,16 @@ test('verifyWebhookSignature validates HMAC-SHA256 X-Hub-Signature-256', () => {
   assert.equal(verifyWebhookSignature(body, undefined, secret), false);
 });
 
-test('processWebhookPayload handles text messages and sends reply', async () => {
+test('processWebhookPayload handles text messages per-user and sends reply', async () => {
   await initDb(':memory:');
+  insertPayment(getDb(), {
+    userId: '919876543210',
+    amount: 500,
+    payee: 'Rahul Sharma',
+    method: 'upi',
+    date: '2026-11-28',
+    source: 'sms',
+  });
   const sent: Array<{ to: string; text: string }> = [];
 
   const replies = await processWebhookPayload(
