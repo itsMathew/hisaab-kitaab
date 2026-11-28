@@ -1,7 +1,9 @@
 package com.hisaabkitaab.reader.ui
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -28,6 +30,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -41,7 +44,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
@@ -86,9 +89,7 @@ private fun HisaabReaderApp() {
     var step by remember {
         mutableStateOf(if (prefs.setupComplete) SetupStep.DONE else SetupStep.WELCOME)
     }
-    var serverUrl by remember { mutableStateOf(prefs.serverUrl) }
     var pairingCode by remember { mutableStateOf(prefs.pairingCode) }
-    var whatsappNumber by remember { mutableStateOf(prefs.whatsappNumber) }
     var validationError by remember { mutableStateOf<String?>(null) }
     var permissionDenied by remember { mutableStateOf(false) }
 
@@ -97,10 +98,12 @@ private fun HisaabReaderApp() {
     val sentCount by dao.observeSent().collectAsState(initial = 0)
     val waitingCount by dao.observePending().collectAsState(initial = 0)
     var unreadableCount by remember { mutableIntStateOf(prefs.unreadableCount) }
+    var lastSyncError by remember { mutableStateOf(prefs.lastSyncError) }
 
     LaunchedEffect(step) {
         if (step == SetupStep.DONE) {
             unreadableCount = prefs.unreadableCount
+            lastSyncError = prefs.lastSyncError
         }
     }
 
@@ -160,29 +163,25 @@ private fun HisaabReaderApp() {
             }
 
             SetupStep.BACKEND -> {
-                Text("Step 1: Family Setup", fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
-                OutlinedTextField(
-                    value = serverUrl,
-                    onValueChange = { serverUrl = it },
-                    label = { Text("Server URL", fontSize = 18.sp) },
-                    placeholder = { Text("https://your-server.up.railway.app") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
+                Text("Step 1: Link WhatsApp", fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
+                TextButton(
+                    onClick = {
+                        val url = "https://wa.me/${BuildConfig.BOT_WHATSAPP_NUMBER}?text=pair"
+                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                    }
+                ) {
+                    Text(
+                        text = "Tap here to get your Pairing Code on WhatsApp →",
+                        fontSize = 18.sp,
+                        color = Color(0xFF0F766E),
+                        textDecoration = TextDecoration.Underline
+                    )
+                }
                 OutlinedTextField(
                     value = pairingCode,
                     onValueChange = { pairingCode = it },
-                    label = { Text("Pairing Code (send \"pair\" on WhatsApp)", fontSize = 18.sp) },
+                    label = { Text("Pairing Code", fontSize = 18.sp) },
                     placeholder = { Text("HK-XXXXXX") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = whatsappNumber,
-                    onValueChange = { whatsappNumber = it.filter { ch -> ch.isDigit() } },
-                    label = { Text("Parent WhatsApp Number (digits + country code)", fontSize = 18.sp) },
-                    placeholder = { Text("919876543210") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -191,25 +190,13 @@ private fun HisaabReaderApp() {
                 }
                 Button(
                     onClick = {
-                        val url = serverUrl.trim().trimEnd('/')
-                        val digits = whatsappNumber.filter { it.isDigit() }
-                        when {
-                            url.isEmpty() -> validationError = "Please enter the server URL."
-                            BuildConfig.REQUIRE_HTTPS && !url.startsWith("https://") ->
-                                validationError = "Release build requires an https:// URL."
-                            !url.startsWith("http://") && !url.startsWith("https://") ->
-                                validationError = "URL must start with http:// or https://"
-                            pairingCode.trim().isEmpty() ->
-                                validationError = "Please enter the pairing code."
-                            digits.length < 8 ->
-                                validationError = "Enter WhatsApp number with country code (e.g. 919876543210)."
-                            else -> {
-                                validationError = null
-                                prefs.serverUrl = url
-                                prefs.pairingCode = pairingCode
-                                prefs.whatsappNumber = digits
-                                step = SetupStep.PERMISSIONS
-                            }
+                        val code = pairingCode.trim()
+                        if (code.isEmpty()) {
+                            validationError = "Please enter your pairing code."
+                        } else {
+                            validationError = null
+                            prefs.pairingCode = code
+                            step = SetupStep.PERMISSIONS
                         }
                     },
                     modifier = Modifier.fillMaxWidth().height(54.dp)
@@ -296,6 +283,13 @@ private fun HisaabReaderApp() {
                 StatusRow("Payments sent", sentCount.toString())
                 StatusRow("Payments waiting", waitingCount.toString())
                 StatusRow("Messages that couldn't be read", unreadableCount.toString())
+                if (lastSyncError.isNotBlank()) {
+                    Text(
+                        text = "Last sync error: $lastSyncError",
+                        fontSize = 16.sp,
+                        color = Color(0xFFB91C1C)
+                    )
+                }
 
                 Spacer(modifier = Modifier.height(6.dp))
                 OutlinedButton(
@@ -306,6 +300,7 @@ private fun HisaabReaderApp() {
                             }
                             if (!ok) UploadWorker.enqueue(context)
                             unreadableCount = prefs.unreadableCount
+                            lastSyncError = prefs.lastSyncError
                         }
                     },
                     modifier = Modifier.fillMaxWidth().height(50.dp)

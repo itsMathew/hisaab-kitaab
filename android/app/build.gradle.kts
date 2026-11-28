@@ -15,6 +15,8 @@ android {
         targetSdk = 35
         versionCode = 1
         versionName = "1.0"
+        buildConfigField("String", "BACKEND_URL", "\"https://hisaab-kitaab-production-192da128.up.railway.app\"")
+        buildConfigField("String", "BOT_WHATSAPP_NUMBER", "\"15556369399\"")
     }
 
     buildTypes {

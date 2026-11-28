@@ -638,20 +638,9 @@ export function registerWebRoutes(app: Express): void {
     const pairedUserId = token ? findUserByPairingCode(db, token) : null;
 
     const body = req.body as { whatsappNumber?: unknown; payments?: unknown };
-    const whatsappNumber =
-      typeof body?.whatsappNumber === 'string' ? body.whatsappNumber.trim() : '';
-    if (!/^\d{8,15}$/.test(whatsappNumber)) {
-      res.status(400).json({ error: 'whatsappNumber must be 8-15 digits' });
-      return;
-    }
-
     let targetUserId = '';
 
     if (pairedUserId) {
-      if (pairedUserId !== whatsappNumber) {
-        res.status(401).json({ error: 'Unauthorized' });
-        return;
-      }
       targetUserId = pairedUserId;
     } else if (config.pairingCode) {
       const tokenBuf = Buffer.from(token, 'utf8');
@@ -662,6 +651,12 @@ export function registerWebRoutes(app: Express): void {
         !crypto.timingSafeEqual(tokenBuf, expectedBuf)
       ) {
         res.status(401).json({ error: 'Unauthorized' });
+        return;
+      }
+      const whatsappNumber =
+        typeof body?.whatsappNumber === 'string' ? body.whatsappNumber.trim() : '';
+      if (!/^\d{8,15}$/.test(whatsappNumber)) {
+        res.status(400).json({ error: 'whatsappNumber must be 8-15 digits' });
         return;
       }
       targetUserId = whatsappNumber;

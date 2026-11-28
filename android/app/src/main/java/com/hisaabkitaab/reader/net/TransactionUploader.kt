@@ -10,11 +10,16 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 
+data class UploadResult(
+    val ok: Boolean,
+    val errorMessage: String? = null
+)
+
 object TransactionUploader {
     private val JSON_MEDIA = "application/json; charset=utf-8".toMediaType()
     private val client = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(20, TimeUnit.SECONDS)
+        .readTimeout(25, TimeUnit.SECONDS)
         .build()
 
     fun uploadBatch(
@@ -22,11 +27,11 @@ object TransactionUploader {
         pairingCode: String,
         whatsappNumber: String,
         batch: List<QueuedPaymentEntity>
-    ): Boolean {
-        if (batch.isEmpty()) return true
+    ): UploadResult {
+        if (batch.isEmpty()) return UploadResult(ok = true)
         val baseUrl = serverUrl.trim().trimEnd('/')
         if (BuildConfig.REQUIRE_HTTPS && !baseUrl.startsWith("https://")) {
-            return false
+            return UploadResult(ok = false, errorMessage = "Release build requires HTTPS")
         }
 
         val paymentsJson = JSONArray()
@@ -46,18 +51,27 @@ object TransactionUploader {
         }
 
         val payload = JSONObject().apply {
-            put("whatsappNumber", whatsappNumber)
+            if (whatsappNumber.isNotBlank()) put("whatsappNumber", whatsappNumber)
             put("payments", paymentsJson)
         }
 
         val request = Request.Builder()
             .url("$baseUrl/api/transactions")
-            .addHeader("Authorization", "Bearer $pairingCode")
+            .addHeader("Authorization", "Bearer ${pairingCode.trim().uppercase()}")
             .post(payload.toString().toRequestBody(JSON_MEDIA))
             .build()
 
-        return client.newCall(request).execute().use { response ->
-            response.isSuccessful
+        return try {
+            client.newCall(request).execute().use { response ->
+                if (response.isSuccessful) {
+                    UploadResult(ok = true)
+                } else {
+                    val body = response.body?.string()?.take(120).orEmpty()
+                    UploadResult(ok = false, errorMessage = "HTTP ${response.code}: $body")
+                }
+            }
+        } catch (e: Exception) {
+            UploadResult(ok = false, errorMessage = "${e.javaClass.simpleName}: ${e.message ?: "network error"}")
         }
     }
 }

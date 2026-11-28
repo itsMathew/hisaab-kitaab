@@ -144,21 +144,10 @@ test('per-user pairing code generated via "pair" routes uploads to that WhatsApp
     assert.ok(codeMatch, `Expected HK-XXXXXX code in: ${pairReply.reply}`);
     const code = codeMatch[0];
 
-    const wrongNumRes = await fetch(`http://127.0.0.1:${port}/api/transactions`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${code}` },
-      body: JSON.stringify({
-        whatsappNumber: '919999999999',
-        payments: [],
-      }),
-    });
-    assert.equal(wrongNumRes.status, 401);
-
     const uploadRes = await fetch(`http://127.0.0.1:${port}/api/transactions`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${code}` },
       body: JSON.stringify({
-        whatsappNumber: '917777888899',
         payments: [
           {
             amount: 450,

@@ -37,20 +37,18 @@ class UploadWorker(
                 val batch = dao.getPending(limit = 50)
                 if (batch.isEmpty()) return true
 
-                val ok = try {
-                    TransactionUploader.uploadBatch(
-                        serverUrl = prefs.serverUrl,
-                        pairingCode = prefs.pairingCode,
-                        whatsappNumber = prefs.whatsappNumber,
-                        batch = batch
-                    )
-                } catch (_: Exception) {
-                    false
-                }
+                val res = TransactionUploader.uploadBatch(
+                    serverUrl = prefs.serverUrl,
+                    pairingCode = prefs.pairingCode,
+                    whatsappNumber = prefs.whatsappNumber,
+                    batch = batch
+                )
 
-                if (!ok) {
+                if (!res.ok) {
+                    prefs.lastSyncError = res.errorMessage ?: "Upload failed"
                     return false
                 }
+                prefs.lastSyncError = ""
                 dao.markSent(batch.map { it.dedupeKey })
             }
         }
