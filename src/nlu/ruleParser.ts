@@ -21,6 +21,7 @@ export interface ParsedQuery {
   dateRange: ResolvedDateRange | null;
   targetLanguage: Language | null;
   detectedScriptLanguage: Language | null;
+  isFollowUp?: boolean;
 }
 
 const KNOWN_PAYEE_ALIASES: Array<{ pattern: RegExp; canonical: string }> = [
@@ -109,7 +110,8 @@ export function extractPayee(text: string): string | null {
   ];
   const stopWords = new Set([
     'today', 'yesterday', 'cash', 'rupees', 'rs', 'inr', 'this', 'last', 'month',
-    'week', 'the', 'my', 'have', 'did', 'how', 'much', 'where', 'did', 'go',
+    'week', 'the', 'my', 'have', 'did', 'how', 'much', 'where', 'go',
+    'anyone', 'anybody', 'someone', 'somebody', 'everyone', 'nobody', 'koi', 'kisiko',
   ]);
 
   for (const regex of enPatterns) {
@@ -249,6 +251,10 @@ export function parseWithRules(text: string, now = new Date()): ParsedQuery {
     };
   }
 
+  const isGeneralAnyone =
+    /\b(anyone|anybody|someone|somebody|koi|kisiko|kisi\s+ko)\b/i.test(lower) ||
+    /(किसी\s*को|कोई)/.test(trimmed);
+
   // 5. Total spent ("How much did I pay Sunita this month?", "kitna diya")
   if (
     /\b(how\s+much|total|kitna|kitne|kul)\b/i.test(lower) ||
@@ -261,6 +267,7 @@ export function parseWithRules(text: string, now = new Date()): ParsedQuery {
       dateRange,
       targetLanguage: null,
       detectedScriptLanguage,
+      isFollowUp: payee === null && amount === null && !isGeneralAnyone,
     };
   }
 
@@ -277,6 +284,7 @@ export function parseWithRules(text: string, now = new Date()): ParsedQuery {
       dateRange,
       targetLanguage: null,
       detectedScriptLanguage,
+      isFollowUp: payee === null && amount === null && !isGeneralAnyone,
     };
   }
 

@@ -80,6 +80,21 @@ export function listPayments(
     .all(userId, limit) as PaymentRow[];
 }
 
+export function listDistinctPayees(
+  db: SqliteDb,
+  userId = DEFAULT_USER_ID,
+  limit = 50
+): string[] {
+  const rows = db
+    .prepare(
+      `SELECT DISTINCT payee FROM payments
+       WHERE confirmed = 1 AND user_id = ?
+       ORDER BY id DESC LIMIT ?`
+    )
+    .all(userId, limit) as Array<{ payee: string }>;
+  return rows.map((r) => r.payee);
+}
+
 function phoneticKey(input: string): string {
   return input
     .toLowerCase()

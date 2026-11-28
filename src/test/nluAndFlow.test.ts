@@ -365,3 +365,24 @@ test('phonetic/fuzzy payee matching finds Mathew when queried as Matthew', async
   assert.match(res.reply, /mathew/i);
   db.close();
 });
+
+test('asking "Did I pay anyone 500 last week?" does not reuse previous payee', async () => {
+  const db = await createTestDb();
+  await handleIncomingTextMessage({
+    userId: 'simulator-user',
+    text: 'Did I pay Sunita?',
+    preferredLanguage: 'en',
+    db,
+  });
+
+  const anyoneRes = await handleIncomingTextMessage({
+    userId: 'simulator-user',
+    text: 'Did I pay anyone 500 last week?',
+    preferredLanguage: 'en',
+    db,
+  });
+  assert.match(anyoneRes.reply, /Rahul Sharma/);
+  assert.match(anyoneRes.reply, /500/);
+  assert.ok(!/Sunita/i.test(anyoneRes.reply));
+  db.close();
+});

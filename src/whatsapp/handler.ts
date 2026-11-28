@@ -10,6 +10,7 @@ import {
   getUserState,
   incrementSttFailures,
   insertPayment,
+  listDistinctPayees,
   resetSttFailures,
   setPendingCash,
   setUserLanguage,
@@ -105,7 +106,13 @@ export async function handleIncomingTextMessage(
     };
   }
 
-  let parsed = await parseUserMessage(trimmed);
+  const knownPayees = listDistinctPayees(db, input.userId);
+  let parsed = await parseUserMessage(trimmed, new Date(), {
+    lastPayee: userState.last_payee,
+    lastDateFrom: userState.last_date_from,
+    lastDateTo: userState.last_date_to,
+    knownPayees,
+  });
 
   // Guard: greetings & pairing commands must work deterministically
   const ruleCheck = parseWithRules(trimmed);
@@ -206,11 +213,12 @@ export async function handleIncomingTextMessage(
   }
 
   if (parsed.intent === 'check_payment' || parsed.intent === 'total_spent') {
-    let payee = parsed.payee ?? userState.last_payee;
+    const isFollowUp = parsed.isFollowUp === true;
+    let payee = parsed.payee ?? (isFollowUp ? userState.last_payee : null);
     const dateFrom =
-      parsed.dateRange?.from ?? (parsed.payee ? undefined : userState.last_date_from ?? undefined);
+      parsed.dateRange?.from ?? (isFollowUp ? userState.last_date_from ?? undefined : undefined);
     const dateTo =
-      parsed.dateRange?.to ?? (parsed.payee ? undefined : userState.last_date_to ?? undefined);
+      parsed.dateRange?.to ?? (isFollowUp ? userState.last_date_to ?? undefined : undefined);
 
     if (payee) {
       const matches = findMatchingPayees(db, payee, input.userId);
