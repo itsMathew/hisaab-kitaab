@@ -159,3 +159,24 @@ test('handleIncomingAudioMessage returns localized message when no STT provider 
   assert.equal(resEn.reply, "Voice isn't set up yet, please send text.");
   db.close();
 });
+
+test('SarvamSttProvider strips codec parameters from audio/ogg; codecs=opus', async () => {
+  let uploadedType = '';
+  const mockFetch: typeof fetch = async (_url, init) => {
+    const form = init?.body as FormData;
+    const file = form.get('file') as File | null;
+    uploadedType = file?.type ?? '';
+    return new Response(JSON.stringify({ transcript: 'hello', language_code: 'en-IN' }), {
+      status: 200,
+    });
+  };
+
+  const provider = new SarvamSttProvider({ apiKey: 'test-key', fetchFn: mockFetch });
+  await provider.transcribe({
+    audioBuffer: SAMPLE_AUDIO,
+    mimeType: 'audio/ogg; codecs=opus',
+    filename: 'whatsapp-voice.ogg',
+  });
+
+  assert.equal(uploadedType, 'audio/ogg');
+});

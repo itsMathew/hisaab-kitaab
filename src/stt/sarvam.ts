@@ -79,7 +79,8 @@ export class SarvamSttProvider implements SttProvider {
 
     try {
       const form = new FormData();
-      const mime = input.mimeType || 'audio/ogg';
+      const rawMime = input.mimeType || 'audio/ogg';
+      const mime = rawMime.split(';')[0].trim().toLowerCase() || 'audio/ogg';
       const blob = new Blob([new Uint8Array(input.audioBuffer)], { type: mime });
       form.append('file', blob, input.filename ?? 'voice.ogg');
       form.append('model', 'saaras:v3');

@@ -44,7 +44,8 @@ export class WisprSttProvider implements SttProvider {
 
     try {
       const form = new FormData();
-      const blob = new Blob([new Uint8Array(input.audioBuffer)], { type: input.mimeType || 'audio/ogg' });
+      const mime = (input.mimeType || 'audio/ogg').split(';')[0].trim().toLowerCase() || 'audio/ogg';
+      const blob = new Blob([new Uint8Array(input.audioBuffer)], { type: mime });
       form.append('file', blob, input.filename ?? 'voice.ogg');
       const langHint = mapLanguageHint(input.savedLanguage);
       if (langHint) {
