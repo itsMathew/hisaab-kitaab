@@ -495,3 +495,24 @@ test('"I paid Sunita 700 rupees today" logs payment after confirmation, and edit
 
   db.close();
 });
+
+test('asking "Did I pay anyone 500 last week?" does not reuse previous payee', async () => {
+  const db = await createTestDb();
+  await handleIncomingTextMessage({
+    userId: 'simulator-user',
+    text: 'Did I pay Sunita?',
+    preferredLanguage: 'en',
+    db,
+  });
+
+  const anyoneRes = await handleIncomingTextMessage({
+    userId: 'simulator-user',
+    text: 'Did I pay anyone 500 last week?',
+    preferredLanguage: 'en',
+    db,
+  });
+  assert.match(anyoneRes.reply, /Rahul Sharma/);
+  assert.match(anyoneRes.reply, /500/);
+  assert.ok(!/Sunita/i.test(anyoneRes.reply));
+  db.close();
+});

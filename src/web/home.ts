@@ -1,6 +1,13 @@
+import crypto from 'node:crypto';
 import { Express, Request, Response } from 'express';
 import { config, getServiceStatuses } from '../config';
-import { getDb, insertPayment, listPayments } from '../db';
+import {
+  findUserByPairingCode,
+  getDb,
+  insertPayment,
+  listPayments,
+  PaymentMethod,
+} from '../db';
 import { isSupportedLanguage, Language, SUPPORTED_LANGUAGES } from '../i18n/types';
 import { parseBankSms } from '../nlu/smsParser';
 import { defaultSttRouter } from '../stt';
@@ -426,9 +433,6 @@ function renderHomePage(): string {
           })
         });
         const data = await res.json();
-        if (data.transcript) {
-          appendMessage('Transcript (' + (data.sttProvider || 'stt') + '): ' + data.transcript, 'bot');
-        }
         appendMessage(data.reply || data.error || 'No response', 'bot');
       } catch (err) {
         appendMessage('Error sending voice note.', 'bot');
@@ -627,5 +631,115 @@ export function registerWebRoutes(app: Express): void {
         last4: parsed.last4,
       },
     });
+  });
+
+  app.post('/api/transactions', (req: Request, res: Response) => {
+    const authHeader = req.header('authorization') ?? '';
+    const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+
+    const db = getDb();
+    const pairedUserId = token ? findUserByPairingCode(db, token) : null;
+
+    const body = req.body as { whatsappNumber?: unknown; payments?: unknown };
+    let targetUserId = '';
+
+    if (pairedUserId) {
+      targetUserId = pairedUserId;
+    } else if (config.pairingCode) {
+      const tokenBuf = Buffer.from(token, 'utf8');
+      const expectedBuf = Buffer.from(config.pairingCode, 'utf8');
+      if (
+        !token ||
+        tokenBuf.length !== expectedBuf.length ||
+        !crypto.timingSafeEqual(tokenBuf, expectedBuf)
+      ) {
+        res.status(401).json({ error: 'Unauthorized' });
+        return;
+      }
+      const whatsappNumber =
+        typeof body?.whatsappNumber === 'string' ? body.whatsappNumber.trim() : '';
+      if (!/^\d{8,15}$/.test(whatsappNumber)) {
+        res.status(400).json({ error: 'whatsappNumber must be 8-15 digits' });
+        return;
+      }
+      targetUserId = whatsappNumber;
+    } else if (!token) {
+      res.status(503).json({ error: 'key not set' });
+      return;
+    } else {
+      res.status(401).json({ error: 'Unauthorized' });
+      return;
+    }
+
+    if (!Array.isArray(body?.payments)) {
+      res.status(400).json({ error: 'payments must be an array' });
+      return;
+    }
+
+    let inserted = 0;
+    let skipped = 0;
+
+    for (const item of body.payments) {
+      if (!item || typeof item !== 'object') {
+        skipped++;
+        continue;
+      }
+      const p = item as {
+        amount?: unknown;
+        payee?: unknown;
+        method?: unknown;
+        reference?: unknown;
+        accountLast4?: unknown;
+        timestamp?: unknown;
+      };
+
+      const amount = typeof p.amount === 'number' && Number.isFinite(p.amount) ? p.amount : NaN;
+      const payee = typeof p.payee === 'string' ? p.payee.trim() : '';
+      const timestamp = typeof p.timestamp === 'string' ? p.timestamp.trim() : '';
+      const dateMatch = timestamp.match(/^(\d{4}-\d{2}-\d{2})/);
+
+      if (!(amount > 0) || !payee || !dateMatch) {
+        skipped++;
+        continue;
+      }
+
+      const rawMethod = typeof p.method === 'string' ? p.method.toLowerCase().trim() : 'bank';
+      const method: PaymentMethod =
+        rawMethod === 'upi' ? 'upi' : rawMethod === 'cash' ? 'cash' : 'bank';
+
+      const explicitRef =
+        typeof p.reference === 'string' && p.reference.trim() ? p.reference.trim() : null;
+      const last4 =
+        typeof p.accountLast4 === 'string' && p.accountLast4.trim()
+          ? p.accountLast4.trim()
+          : '';
+      const minuteStamp = timestamp.slice(0, 16);
+      const fallbackHash =
+        'HASH-' +
+        crypto
+          .createHash('sha256')
+          .update(`${Math.round(amount)}|${payee.toLowerCase()}|${minuteStamp}|${last4}`)
+          .digest('hex')
+          .slice(0, 16);
+
+      const resInsert = insertPayment(db, {
+        userId: targetUserId,
+        amount,
+        payee,
+        method,
+        date: dateMatch[1],
+        source: 'sms',
+        reference: explicitRef ?? fallbackHash,
+        confirmed: 1,
+      });
+
+      if (resInsert.inserted) {
+        inserted++;
+      } else {
+        skipped++;
+      }
+    }
+
+    res.json({ inserted, skipped });
   });
 }

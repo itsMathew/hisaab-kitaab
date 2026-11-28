@@ -77,3 +77,19 @@ test('SMS duplicate reference number is dropped by insertPayment', async () => {
   }
   db.close();
 });
+
+test('parseBankSms parses ICICI Bank credited-payee and UPI:digits ignoring SMS BLOCK number', () => {
+  const sms =
+    'ICICI Bank Acct XX999 debited for Rs 1250.00 on 23-Nov-26; Rohan Verma  credited. UPI:998877665544. Call 18002662 for dispute. SMS BLOCK 999 to 9876543210.';
+  const parsed = parseBankSms(sms);
+
+  assert.equal(parsed.type, 'debit');
+  if (parsed.type === 'debit') {
+    assert.equal(parsed.amount, 1250);
+    assert.equal(parsed.payee, 'Rohan Verma');
+    assert.equal(parsed.method, 'upi');
+    assert.equal(parsed.date, '2026-11-23');
+    assert.equal(parsed.reference, '998877665544');
+    assert.equal(parsed.last4, '999');
+  }
+});

@@ -50,6 +50,22 @@ function isDurationTooLongError(status: number, bodyText: string): boolean {
   );
 }
 
+function normalizeAudioMimeType(rawMime: string, filename?: string): string {
+  const base = rawMime.split(';')[0].trim().toLowerCase();
+  if (base === 'application/ogg' || base === 'audio/opus') {
+    return 'audio/ogg';
+  }
+  if (base && base !== 'application/octet-stream') {
+    return base;
+  }
+  const ext = filename?.split('.').pop()?.toLowerCase();
+  if (ext === 'wav') return 'audio/wav';
+  if (ext === 'mp3') return 'audio/mpeg';
+  if (ext === 'm4a' || ext === 'mp4') return 'audio/mp4';
+  if (ext === 'webm') return 'audio/webm';
+  return 'audio/ogg';
+}
+
 export class SarvamSttProvider implements SttProvider {
   readonly name = 'sarvam' as const;
   private readonly apiKey: string;
@@ -79,8 +95,7 @@ export class SarvamSttProvider implements SttProvider {
 
     try {
       const form = new FormData();
-      const rawMime = input.mimeType || 'audio/ogg';
-      const mime = rawMime.split(';')[0].trim().toLowerCase() || 'audio/ogg';
+      const mime = normalizeAudioMimeType(input.mimeType || '', input.filename);
       const blob = new Blob([new Uint8Array(input.audioBuffer)], { type: mime });
       form.append('file', blob, input.filename ?? 'voice.ogg');
       form.append('model', 'saaras:v3');
@@ -98,6 +113,7 @@ export class SarvamSttProvider implements SttProvider {
 
       if (!response.ok) {
         const errorText = await response.text().catch(() => '');
+        console.warn(`[Sarvam STT] HTTP ${response.status}: ${errorText.slice(0, 200)}`);
         if (isDurationTooLongError(response.status, errorText)) {
           throw new SttError(
             'AUDIO_TOO_LONG',

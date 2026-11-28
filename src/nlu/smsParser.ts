@@ -76,7 +76,7 @@ function extractAmount(text: string): number | null {
 
 function extractReference(text: string): string | null {
   const patterns = [
-    /(?:upi\s*ref(?:\s*no)?|ref(?:\s*no|\s*#|erence)?|utr(?:\s*no)?|rrn|txn\s*id)[:.\s#-]*([A-Za-z0-9]{6,30})/i,
+    /(?:upi\s*ref(?:\s*no)?|ref(?:\s*no|\s*#|erence)?|utr(?:\s*no)?|rrn|txn\s*id|upi)[:.\s#-]+([A-Za-z0-9]{6,30})/i,
     /\bUPI\/([0-9]{6,20})/i,
   ];
   for (const regex of patterns) {
@@ -89,7 +89,7 @@ function extractReference(text: string): string | null {
 }
 
 function extractLast4(text: string): string | null {
-  const m = text.match(/(?:a\/c|acct|account|card)(?:\s*(?:no\.?|ending|with))?[\s:]*[xX*]*(\d{4})\b/i);
+  const m = text.match(/(?:a\/c|acct|account|card)(?:\s*(?:no\.?|ending|with))?[\s:]*[xX*]*(\d{3,4})\b/i);
   return m ? m[1] : null;
 }
 
@@ -98,16 +98,17 @@ function extractPayee(text: string): string {
   const vpaMatch = text.match(/\b([a-zA-Z0-9._-]+@[a-zA-Z0-9._-]+)\b/);
 
   const namedPatterns = [
-    /(?:to\s+VPA\s+[a-zA-Z0-9._-]+@[a-zA-Z0-9._-]+\s+)([A-Za-z][A-Za-z0-9 .&'-]{1,40}?)(?=\s+(?:on|ref|utr|upi|avl|not\s+you|$))/i,
-    /\b(?:paid\s+to|sent\s+to|transferred\s+to|to|at)\s+([A-Za-z0-9][A-Za-z0-9 .&'_-]{1,40}?)(?=\s+(?:on|via|ref|utr|upi|avl|bal|if\s+not|not\s+you|\(|$)|[.,;])/i,
     /\bInfo:\s*UPI\/[0-9]+\/([A-Za-z0-9 .&'_-]{2,40})/i,
+    /(?:to\s+VPA\s+[a-zA-Z0-9._-]+@[a-zA-Z0-9._-]+\s+)([A-Za-z][A-Za-z0-9 .&'-]{1,40}?)(?=\s+(?:on|ref|utr|upi|avl|not\s+you|$))/i,
+    /[;,]\s*([A-Za-z][A-Za-z0-9 .&'_-]{1,40}?)\s+credited\b/i,
+    /\b(?:paid\s+to|sent\s+to|transferred\s+to|to|at)\s+([A-Za-z][A-Za-z0-9 .&'_-]{1,40}?)(?=\s+(?:on|via|ref|utr|upi|avl|bal|if\s+not|not\s+you|\(|$)|[.,;])/i,
   ];
 
   for (const regex of namedPatterns) {
     const m = text.match(regex);
     if (m && m[1]) {
-      const candidate = m[1].trim().replace(/[.,;]+$/, '');
-      if (candidate && !/^(a\/c|acct|account|vpa|upi)$/i.test(candidate)) {
+      const candidate = m[1].trim().replace(/\s+/g, ' ').replace(/[.,;]+$/, '');
+      if (candidate && !/^\d+$/.test(candidate) && !/^(a\/c|acct|account|vpa|upi)$/i.test(candidate)) {
         return candidate;
       }
     }

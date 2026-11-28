@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import { isSupportedLanguage, Language } from '../i18n/types';
 import { SqliteDb } from './sqlite';
 
@@ -179,4 +180,31 @@ export function setPendingAction(
 
 export function clearPendingAction(db: SqliteDb, userId: string): void {
   db.prepare('DELETE FROM pending_actions WHERE user_id = ?').run(userId);
+}
+
+const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+
+export function generateUserPairingCode(db: SqliteDb, userId: string): string {
+  getUserState(db, userId);
+  let raw = '';
+  const bytes = crypto.randomBytes(6);
+  for (let i = 0; i < 6; i++) {
+    raw += CODE_ALPHABET[bytes[i] % CODE_ALPHABET.length];
+  }
+  const code = `HK-${raw}`;
+  db.prepare('UPDATE users SET pairing_code = ?, updated_at = ? WHERE user_id = ?').run(
+    code,
+    new Date().toISOString(),
+    userId
+  );
+  return code;
+}
+
+export function findUserByPairingCode(db: SqliteDb, code: string): string | null {
+  const normalized = code.trim().toUpperCase();
+  if (!normalized) return null;
+  const row = db
+    .prepare('SELECT user_id FROM users WHERE UPPER(pairing_code) = ? LIMIT 1')
+    .get(normalized) as { user_id: string } | undefined;
+  return row?.user_id ?? null;
 }

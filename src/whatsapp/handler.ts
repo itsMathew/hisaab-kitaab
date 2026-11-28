@@ -4,6 +4,7 @@ import {
   clearPendingCash,
   deletePaymentById,
   findMatchingPayees,
+  generateUserPairingCode,
   getBreakdown,
   getDb,
   getPendingAction,
@@ -12,6 +13,7 @@ import {
   getUserState,
   incrementSttFailures,
   insertPayment,
+  listDistinctPayees,
   resetSttFailures,
   setPendingAction,
   setPendingCash,
@@ -109,11 +111,17 @@ export async function handleIncomingTextMessage(
     };
   }
 
-  let parsed = await parseUserMessage(trimmed);
+  const knownPayees = listDistinctPayees(db, input.userId);
+  let parsed = await parseUserMessage(trimmed, new Date(), {
+    lastPayee: userState.last_payee,
+    lastDateFrom: userState.last_date_from,
+    lastDateTo: userState.last_date_to,
+    knownPayees,
+  });
 
-  // Guard: greetings like "Hi" must never trigger a language switch to Hindi ("hi")
+  // Guard: greetings & pairing commands must work deterministically
   const ruleCheck = parseWithRules(trimmed);
-  if (ruleCheck.intent === 'greeting') {
+  if (ruleCheck.intent === 'greeting' || ruleCheck.intent === 'pair_device') {
     parsed = ruleCheck;
   }
 
@@ -180,6 +188,24 @@ export async function handleIncomingTextMessage(
         language: lang,
       };
     }
+  }
+
+  if (parsed.intent === 'pair_device') {
+    if (input.userId === 'simulator-user') {
+      return {
+        reply:
+          lang === 'en'
+            ? 'Phone pairing is only available on WhatsApp. Please send "pair" to the WhatsApp bot.'
+            : 'फ़ोन पेयरिंग केवल WhatsApp पर उपलब्ध है। कृपया WhatsApp बॉट को "pair" भेजें।',
+        language: lang,
+      };
+    }
+    const code = generateUserPairingCode(db, input.userId);
+    resetSttFailures(db, input.userId);
+    return {
+      reply: tpl.pairingCodeGenerated(code),
+      language: lang,
+    };
   }
 
   // Pending cash confirmation flow
@@ -335,13 +361,12 @@ export async function handleIncomingTextMessage(
     parsed.intent === 'total_spent'
   ) {
     const isOpenEnded = Boolean(parsed.isOpenEndedPayee) || parsed.intent === 'list_payments';
-    let payee = isOpenEnded ? null : (parsed.payee ?? userState.last_payee);
+    const isFollowUp = !isOpenEnded && parsed.isFollowUp === true;
+    let payee = isOpenEnded ? null : (parsed.payee ?? (isFollowUp ? userState.last_payee : null));
     const dateFrom =
-      parsed.dateRange?.from ??
-      (parsed.payee || isOpenEnded ? undefined : userState.last_date_from ?? undefined);
+      parsed.dateRange?.from ?? (isFollowUp ? userState.last_date_from ?? undefined : undefined);
     const dateTo =
-      parsed.dateRange?.to ??
-      (parsed.payee || isOpenEnded ? undefined : userState.last_date_to ?? undefined);
+      parsed.dateRange?.to ?? (isFollowUp ? userState.last_date_to ?? undefined : undefined);
 
     if (payee) {
       const matches = findMatchingPayees(db, payee, input.userId);

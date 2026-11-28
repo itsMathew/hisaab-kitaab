@@ -13,6 +13,7 @@ export type Intent =
   | 'confirm_yes'
   | 'confirm_no'
   | 'change_language'
+  | 'pair_device'
   | 'greeting'
   | 'unknown';
 
@@ -25,6 +26,7 @@ export interface ParsedQuery {
   targetLanguage: Language | null;
   detectedScriptLanguage: Language | null;
   isOpenEndedPayee?: boolean;
+  isFollowUp?: boolean;
 }
 
 const KNOWN_PAYEE_ALIASES: Array<{ pattern: RegExp; canonical: string }> = [
@@ -136,7 +138,7 @@ export function extractPayee(text: string): string | null {
   const stopWords = new Set([
     'today', 'yesterday', 'cash', 'rupees', 'rs', 'inr', 'this', 'last', 'month',
     'week', 'the', 'my', 'have', 'did', 'how', 'much', 'where', 'go',
-    'anyone', 'anybody', 'someone', 'somebody', 'everyone', 'everybody',
+    'anyone', 'anybody', 'someone', 'somebody', 'everyone', 'everybody', 'nobody',
     'all', 'people', 'person', 'money', 'amount', 'payment', 'payments',
     'paise', 'paisa', 'rupaye', 'koi', 'kisi', 'kisiko', 'kisko', 'sab',
     'sabko', 'kaun', 'whom', 'who',
@@ -210,6 +212,21 @@ export function parseWithRules(text: string, now = new Date()): ParsedQuery {
   if (/^(hi|hii+|hello|hey|namaste|namaskar|नमस्ते|नमस्कार)[!.,\s]*$/i.test(trimmed)) {
     return {
       intent: 'greeting',
+      amount: null,
+      payee: null,
+      dateRange: null,
+      targetLanguage: null,
+      detectedScriptLanguage,
+    };
+  }
+
+  // 0b. Pair Android device ("pair", "pairing code", "link phone")
+  if (
+    /^(pair|pairing\s*code|link\s*(phone|app|device)|connect\s*(phone|app))$/i.test(trimmed) ||
+    /(पेयरिंग\s*कोड|फोन\s*जोड़ें|पെയർ)/i.test(trimmed)
+  ) {
+    return {
+      intent: 'pair_device',
       amount: null,
       payee: null,
       dateRange: null,
@@ -347,6 +364,10 @@ export function parseWithRules(text: string, now = new Date()): ParsedQuery {
     };
   }
 
+  const isGeneralAnyone =
+    /\b(anyone|anybody|someone|somebody|koi|kisiko|kisi\s+ko)\b/i.test(lower) ||
+    /(किसी\s*को|कोई)/.test(trimmed);
+
   // 5. Total spent ("How much did I pay Sunita this month?", "kitna diya")
   if (
     /\b(how\s+much|total|kitna|kitne|kul)\b/i.test(lower) ||
@@ -360,6 +381,7 @@ export function parseWithRules(text: string, now = new Date()): ParsedQuery {
       targetLanguage: null,
       detectedScriptLanguage,
       isOpenEndedPayee,
+      isFollowUp: payee === null && amount === null && !isOpenEndedPayee,
     };
   }
 
@@ -373,6 +395,7 @@ export function parseWithRules(text: string, now = new Date()): ParsedQuery {
       targetLanguage: null,
       detectedScriptLanguage,
       isOpenEndedPayee: true,
+      isFollowUp: false,
     };
   }
 
@@ -390,6 +413,7 @@ export function parseWithRules(text: string, now = new Date()): ParsedQuery {
       targetLanguage: null,
       detectedScriptLanguage,
       isOpenEndedPayee,
+      isFollowUp: payee === null && amount === null && !isOpenEndedPayee,
     };
   }
 

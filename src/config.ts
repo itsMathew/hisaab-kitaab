@@ -13,6 +13,7 @@ export interface AppConfig {
   wisprApiKey: string;
   sttProvider: SttProviderOption;
   llmApiKey: string;
+  pairingCode: string;
 }
 
 export interface ServiceStatus {
@@ -47,6 +48,7 @@ export const config: AppConfig = {
   wisprApiKey: readEnv('WISPR_API_KEY'),
   sttProvider: readSttProvider(),
   llmApiKey: readEnv('LLM_API_KEY'),
+  pairingCode: readEnv('PAIRING_CODE'),
 };
 
 export function getServiceStatuses(): ServiceStatus[] {
@@ -92,6 +94,12 @@ export function getServiceStatuses(): ServiceStatus[] {
       envKey: 'LLM_API_KEY',
       value: config.llmApiKey || config.sarvamApiKey,
       description: 'Uses Sarvam AI (sarvam-105b-conversations) when set; falls back to rules',
+    },
+    {
+      name: 'Android Pairing Code',
+      envKey: 'PAIRING_CODE',
+      value: config.pairingCode,
+      description: 'Bearer token for Android SMS Reader uploads (POST /api/transactions)',
     },
   ];
 
