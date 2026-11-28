@@ -180,3 +180,24 @@ test('SarvamSttProvider strips codec parameters from audio/ogg; codecs=opus', as
 
   assert.equal(uploadedType, 'audio/ogg');
 });
+
+test('SarvamSttProvider normalizes application/ogg to audio/ogg', async () => {
+  let uploadedType = '';
+  const mockFetch: typeof fetch = async (_url, init) => {
+    const form = init?.body as FormData;
+    const file = form.get('file') as File | null;
+    uploadedType = file?.type ?? '';
+    return new Response(JSON.stringify({ transcript: 'hello', language_code: 'en-IN' }), {
+      status: 200,
+    });
+  };
+
+  const provider = new SarvamSttProvider({ apiKey: 'test-key', fetchFn: mockFetch });
+  await provider.transcribe({
+    audioBuffer: SAMPLE_AUDIO,
+    mimeType: 'application/ogg',
+    filename: 'audio.ogg',
+  });
+
+  assert.equal(uploadedType, 'audio/ogg');
+});

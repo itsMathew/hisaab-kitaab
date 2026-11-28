@@ -2,6 +2,7 @@ import {
   checkPayment,
   clearPendingCash,
   findMatchingPayees,
+  generateUserPairingCode,
   getBreakdown,
   getDb,
   getPendingCash,
@@ -106,9 +107,9 @@ export async function handleIncomingTextMessage(
 
   let parsed = await parseUserMessage(trimmed);
 
-  // Guard: greetings like "Hi" must never trigger a language switch to Hindi ("hi")
+  // Guard: greetings & pairing commands must work deterministically
   const ruleCheck = parseWithRules(trimmed);
-  if (ruleCheck.intent === 'greeting') {
+  if (ruleCheck.intent === 'greeting' || ruleCheck.intent === 'pair_device') {
     parsed = ruleCheck;
   }
 
@@ -135,6 +136,24 @@ export async function handleIncomingTextMessage(
     resetSttFailures(db, input.userId);
     return {
       reply: tpl.greeting(),
+      language: lang,
+    };
+  }
+
+  if (parsed.intent === 'pair_device') {
+    if (input.userId === 'simulator-user') {
+      return {
+        reply:
+          lang === 'en'
+            ? 'Phone pairing is only available on WhatsApp. Please send "pair" to the WhatsApp bot.'
+            : 'फ़ोन पेयरिंग केवल WhatsApp पर उपलब्ध है। कृपया WhatsApp बॉट को "pair" भेजें।',
+        language: lang,
+      };
+    }
+    const code = generateUserPairingCode(db, input.userId);
+    resetSttFailures(db, input.userId);
+    return {
+      reply: tpl.pairingCodeGenerated(code),
       language: lang,
     };
   }

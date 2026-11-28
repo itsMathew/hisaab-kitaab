@@ -40,6 +40,7 @@ export function createTables(db: SqliteDb): void {
       last_date_from TEXT,
       last_date_to TEXT,
       stt_failures INTEGER NOT NULL DEFAULT 0,
+      pairing_code TEXT,
       updated_at TEXT NOT NULL
     );
 
@@ -52,10 +53,14 @@ export function createTables(db: SqliteDb): void {
     );
   `);
 
-  // Migrate existing DBs created before user_id was added
+  // Migrate existing DBs created before user_id / pairing_code were added
   const cols = db.prepare('PRAGMA table_info(payments)').all() as Array<{ name: string }>;
   if (!cols.some((c) => c.name === 'user_id')) {
     db.exec(`ALTER TABLE payments ADD COLUMN user_id TEXT NOT NULL DEFAULT 'simulator-user';`);
+  }
+  const userCols = db.prepare('PRAGMA table_info(users)').all() as Array<{ name: string }>;
+  if (!userCols.some((c) => c.name === 'pairing_code')) {
+    db.exec(`ALTER TABLE users ADD COLUMN pairing_code TEXT;`);
   }
 
   db.exec(`
@@ -64,6 +69,9 @@ export function createTables(db: SqliteDb): void {
       ON payments(user_id, reference)
       WHERE reference IS NOT NULL AND reference != '';
     CREATE INDEX IF NOT EXISTS idx_payments_user_id ON payments(user_id);
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_users_pairing_code
+      ON users(pairing_code)
+      WHERE pairing_code IS NOT NULL AND pairing_code != '';
   `);
 }
 

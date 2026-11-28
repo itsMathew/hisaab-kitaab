@@ -14,6 +14,7 @@ services:
       - WISPR_API_KEY=${WISPR_API_KEY:-}
       - STT_PROVIDER=${STT_PROVIDER:-}
       - LLM_API_KEY=${LLM_API_KEY:-}
+      - PAIRING_CODE=${PAIRING_CODE:-}
     volumes:
       - hisaab_data:/app/data
     restart: unless-stopped

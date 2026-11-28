@@ -72,6 +72,7 @@ export interface ReplyTemplates {
   breakdown(items: BreakdownItem[], grandTotal: number, dateLabel?: DateLabel | null): string;
   multiplePayees(payees: string[]): string;
   languageChanged(target: Language): string;
+  pairingCodeGenerated(code: string): string;
   greeting(): string;
   unclearInput(): string;
   unclearSuggestText(): string;
@@ -129,6 +130,9 @@ const enTemplates: ReplyTemplates = {
       ml: 'Malayalam',
     };
     return `Okay, I will reply in ${names[target]}.`;
+  },
+  pairingCodeGenerated(code) {
+    return `Your pairing code is: ${code}\nEnter this in the Hisaab Kitaab Reader app to link your phone.`;
   },
   greeting() {
     return 'Namaste! Ask me about your payments or tell me about a cash expense.';
@@ -196,6 +200,9 @@ const hiTemplates: ReplyTemplates = {
     };
     return `ठीक है, अब मैं ${names[target]} में जवाब दूँगा।`;
   },
+  pairingCodeGenerated(code) {
+    return `आपका पेयरिंग कोड है: ${code}\nअपना फ़ोन जोड़ने के लिए इसे Hisaab Kitaab Reader ऐप में डालें।`;
+  },
   greeting() {
     return 'नमस्ते! मुझसे अपने भुगतान के बारे में पूछें या नकद खर्च लिखवाएं।';
   },
@@ -262,6 +269,9 @@ const mrTemplates: ReplyTemplates = {
     };
     return `ठीक आहे, आता मी ${names[target]} मध्ये उत्तर देईन.`;
   },
+  pairingCodeGenerated(code) {
+    return `तुमचा पेअरिंग कोड आहे: ${code}\nफोन जोडण्यासाठी हा कोड Hisaab Kitaab Reader अ‍ॅपमध्ये टाका.`;
+  },
   greeting() {
     return 'नमस्कार! मला तुमच्या पेमेंटबद्दल विचारा किंवा रोख खर्च नोंदवा.';
   },
@@ -327,6 +337,9 @@ const mlTemplates: ReplyTemplates = {
       ml: 'മലയാളം',
     };
     return `ശരി, ഇനി ഞാൻ ${names[target]}-ൽ മറുപടി നൽകാം.`;
+  },
+  pairingCodeGenerated(code) {
+    return `നിങ്ങളുടെ പെയറിംഗ് കോഡ്: ${code}\nഫോൺ ലിങ്ക് ചെയ്യാൻ ഇത് Hisaab Kitaab Reader ആപ്പിൽ നൽകുക.`;
   },
   greeting() {
     return 'നമസ്കാരം! നിങ്ങളുടെ പേയ്മെന്റുകളെക്കുറിച്ച് ചോദിക്കൂ അല്ലെങ്കിൽ പണം ചെലവ് രേഖപ്പെടുത്തൂ.';

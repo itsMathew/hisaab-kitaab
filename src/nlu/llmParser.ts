@@ -11,6 +11,7 @@ const VALID_INTENTS = new Set<Intent>([
   'confirm_yes',
   'confirm_no',
   'change_language',
+  'pair_device',
   'greeting',
   'unknown',
 ]);

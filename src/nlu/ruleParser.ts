@@ -10,6 +10,7 @@ export type Intent =
   | 'confirm_yes'
   | 'confirm_no'
   | 'change_language'
+  | 'pair_device'
   | 'greeting'
   | 'unknown';
 
@@ -139,6 +140,21 @@ export function parseWithRules(text: string, now = new Date()): ParsedQuery {
   if (/^(hi|hii+|hello|hey|namaste|namaskar|नमस्ते|नमस्कार)[!.,\s]*$/i.test(trimmed)) {
     return {
       intent: 'greeting',
+      amount: null,
+      payee: null,
+      dateRange: null,
+      targetLanguage: null,
+      detectedScriptLanguage,
+    };
+  }
+
+  // 0b. Pair Android device ("pair", "pairing code", "link phone")
+  if (
+    /^(pair|pairing\s*code|link\s*(phone|app|device)|connect\s*(phone|app))$/i.test(trimmed) ||
+    /(पेयरिंग\s*कोड|फोन\s*जोड़ें|पെയർ)/i.test(trimmed)
+  ) {
+    return {
+      intent: 'pair_device',
       amount: null,
       payee: null,
       dateRange: null,
