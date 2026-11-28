@@ -129,15 +129,17 @@ export function extractPayee(text: string): string | null {
     return hiBillMatch[1].trim();
   }
 
-  // English patterns: "pay Rahul 500", "gave Sunita 700", "paid to Amit", "for electricity"
+  // English patterns: "pay Rahul 500", "gave Sunita 700", "paid to Amit", "delete Rahul 500"
   const enPatterns = [
-    /\b(?:pay|paid|gave|give|sent|send|to)\s+([A-Z][a-zA-Z]+(?:\s+[A-Z][a-zA-Z]+)?)/,
-    /\b(?:pay|paid|gave|give|sent|send)\s+([a-z]{3,20})\b/i,
+    /\b(?:pay|paid|gave|give|sent|send|to|delete|remove|edit|update|change)\s+([A-Z][a-zA-Z]+(?:\s+[A-Z][a-zA-Z]+)?)/,
+    /\b(?:pay|paid|gave|give|sent|send|delete|remove|edit|update|change)\s+([a-z]{3,20})\b/i,
     /\bto\s+([a-z]{3,20})\b/i,
   ];
   const stopWords = new Set([
-    'today', 'yesterday', 'cash', 'rupees', 'rs', 'inr', 'this', 'last', 'month',
-    'week', 'the', 'my', 'have', 'did', 'how', 'much', 'where', 'go',
+    'today', 'yesterday', 'cash', 'rupees', 'rs', 'inr', 'this', 'last', 'latest',
+    'recent', 'month', 'week', 'the', 'my', 'have', 'did', 'how', 'much', 'where', 'go',
+    'transaction', 'entry', 'one', 'delete', 'remove', 'erase', 'undo',
+    'edit', 'update', 'change', 'modify', 'correct', 'make',
     'anyone', 'anybody', 'someone', 'somebody', 'everyone', 'everybody', 'nobody',
     'all', 'people', 'person', 'money', 'amount', 'payment', 'payments',
     'paise', 'paisa', 'rupaye', 'koi', 'kisi', 'kisiko', 'kisko', 'sab',
