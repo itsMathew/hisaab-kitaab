@@ -366,6 +366,19 @@ test('phonetic/fuzzy payee matching finds Mathew when queried as Matthew', async
   db.close();
 });
 
+test('rohan ko kitna does not falsely match Kirana Groceries (rashan)', async () => {
+  const db = await createTestDb();
+  const res = await handleIncomingTextMessage({
+    userId: 'simulator-user',
+    text: 'rohan ko kitna',
+    preferredLanguage: 'hi',
+    db,
+  });
+  assert.ok(!/Kirana Groceries/i.test(res.reply), `Unexpected match: ${res.reply}`);
+  assert.match(res.reply, /Rohan/i);
+  db.close();
+});
+
 test('open-ended payee queries ("anyone", "who all", "kisi ko") list payments and ignore last_payee', async () => {
   const db = await createTestDb();
 

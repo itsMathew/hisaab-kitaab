@@ -143,10 +143,9 @@ function isFuzzyTokenMatch(queryToken: string, candidateToken: string): boolean 
   if (qPhon && qPhon === cPhon) return true;
 
   if (qNorm[0] !== cNorm[0]) return false;
-  const maxLen = Math.max(qNorm.length, cNorm.length);
+  const minLen = Math.min(qPhon.length, cPhon.length);
   const dist = levenshtein(qPhon, cPhon);
-  if (maxLen >= 6) return dist <= 2;
-  if (maxLen >= 4) return dist <= 1;
+  if (minLen >= 5) return dist <= 1;
   return false;
 }
 
