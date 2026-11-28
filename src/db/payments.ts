@@ -260,3 +260,26 @@ export function insertPayment(
 
   return { inserted: true, id: Number(info.lastInsertRowid) };
 }
+
+export function updatePaymentAmount(
+  db: SqliteDb,
+  userId: string,
+  paymentId: number,
+  newAmount: number
+): boolean {
+  const info = db
+    .prepare('UPDATE payments SET amount = ? WHERE id = ? AND user_id = ?')
+    .run(Math.round(newAmount), paymentId, userId);
+  return Number(info.changes) > 0;
+}
+
+export function deletePaymentById(
+  db: SqliteDb,
+  userId: string,
+  paymentId: number
+): boolean {
+  const info = db
+    .prepare('DELETE FROM payments WHERE id = ? AND user_id = ?')
+    .run(paymentId, userId);
+  return Number(info.changes) > 0;
+}

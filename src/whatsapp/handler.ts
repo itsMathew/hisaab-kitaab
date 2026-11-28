@@ -1,18 +1,23 @@
 import {
   checkPayment,
+  clearPendingAction,
   clearPendingCash,
+  deletePaymentById,
   findMatchingPayees,
   getBreakdown,
   getDb,
+  getPendingAction,
   getPendingCash,
   getTotalSpent,
   getUserState,
   incrementSttFailures,
   insertPayment,
   resetSttFailures,
+  setPendingAction,
   setPendingCash,
   setUserLanguage,
   SqliteDb,
+  updatePaymentAmount,
   updateUserContext,
 } from '../db';
 import { getTemplates } from '../i18n/templates';
@@ -139,6 +144,44 @@ export async function handleIncomingTextMessage(
     };
   }
 
+  // Pending edit/delete confirmation flow
+  const pendingAction = getPendingAction(db, input.userId);
+  if (pendingAction) {
+    if (parsed.intent === 'confirm_yes') {
+      clearPendingAction(db, input.userId);
+      resetSttFailures(db, input.userId);
+      if (pendingAction.action_type === 'edit' && pendingAction.new_amount !== null) {
+        updatePaymentAmount(
+          db,
+          input.userId,
+          pendingAction.payment_id,
+          pendingAction.new_amount
+        );
+        return {
+          reply: tpl.editSaved(
+            pendingAction.old_amount,
+            pendingAction.new_amount,
+            pendingAction.payee
+          ),
+          language: lang,
+        };
+      }
+      deletePaymentById(db, input.userId, pendingAction.payment_id);
+      return {
+        reply: tpl.deleteSaved(pendingAction.old_amount, pendingAction.payee),
+        language: lang,
+      };
+    }
+    if (parsed.intent === 'confirm_no') {
+      clearPendingAction(db, input.userId);
+      resetSttFailures(db, input.userId);
+      return {
+        reply: tpl.actionDiscarded(),
+        language: lang,
+      };
+    }
+  }
+
   // Pending cash confirmation flow
   const pending = getPendingCash(db, input.userId);
   if (pending) {
@@ -169,6 +212,106 @@ export async function handleIncomingTextMessage(
     }
   }
 
+  if (parsed.intent === 'edit_payment') {
+    let payee = parsed.payee ?? null;
+    if (payee) {
+      const matches = findMatchingPayees(db, payee, input.userId);
+      if (matches.length > 1) {
+        resetSttFailures(db, input.userId);
+        return {
+          reply: tpl.multiplePayees(matches),
+          language: lang,
+        };
+      }
+      if (matches.length === 1) {
+        payee = matches[0];
+      }
+    }
+
+    if (parsed.amount === null) {
+      return {
+        reply: tpl.unclearInput(),
+        language: lang,
+      };
+    }
+
+    const rows = checkPayment(db, {
+      userId: input.userId,
+      payee: payee ?? undefined,
+      amount: parsed.oldAmount ?? undefined,
+      dateFrom: parsed.dateRange?.from,
+      dateTo: parsed.dateRange?.to,
+    });
+
+    if (rows.length === 0) {
+      return {
+        reply: tpl.paymentNotFound(payee, parsed.oldAmount ?? null, parsed.dateRange?.label),
+        language: lang,
+      };
+    }
+
+    const target = rows[0];
+    setPendingAction(db, input.userId, {
+      actionType: 'edit',
+      paymentId: target.id,
+      oldAmount: target.amount,
+      newAmount: parsed.amount,
+      payee: target.payee,
+      date: target.date,
+    });
+    resetSttFailures(db, input.userId);
+    return {
+      reply: tpl.editConfirmPrompt(target.amount, parsed.amount, target.payee, target.date),
+      language: lang,
+    };
+  }
+
+  if (parsed.intent === 'delete_payment') {
+    let payee = parsed.payee ?? null;
+    if (payee) {
+      const matches = findMatchingPayees(db, payee, input.userId);
+      if (matches.length > 1) {
+        resetSttFailures(db, input.userId);
+        return {
+          reply: tpl.multiplePayees(matches),
+          language: lang,
+        };
+      }
+      if (matches.length === 1) {
+        payee = matches[0];
+      }
+    }
+
+    const rows = checkPayment(db, {
+      userId: input.userId,
+      payee: payee ?? undefined,
+      amount: parsed.amount ?? undefined,
+      dateFrom: parsed.dateRange?.from,
+      dateTo: parsed.dateRange?.to,
+    });
+
+    if (rows.length === 0) {
+      return {
+        reply: tpl.paymentNotFound(payee, parsed.amount, parsed.dateRange?.label),
+        language: lang,
+      };
+    }
+
+    const target = rows[0];
+    setPendingAction(db, input.userId, {
+      actionType: 'delete',
+      paymentId: target.id,
+      oldAmount: target.amount,
+      payee: target.payee,
+      date: target.date,
+    });
+    resetSttFailures(db, input.userId);
+    return {
+      reply: tpl.deleteConfirmPrompt(target.amount, target.payee, target.date),
+      language: lang,
+    };
+  }
+
   if (parsed.intent === 'log_cash') {
     if (parsed.amount !== null && parsed.payee !== null) {
       const date = parsed.dateRange?.from ?? formatIsoDate(new Date());
@@ -186,12 +329,19 @@ export async function handleIncomingTextMessage(
     }
   }
 
-  if (parsed.intent === 'check_payment' || parsed.intent === 'total_spent') {
-    let payee = parsed.payee ?? userState.last_payee;
+  if (
+    parsed.intent === 'check_payment' ||
+    parsed.intent === 'list_payments' ||
+    parsed.intent === 'total_spent'
+  ) {
+    const isOpenEnded = Boolean(parsed.isOpenEndedPayee) || parsed.intent === 'list_payments';
+    let payee = isOpenEnded ? null : (parsed.payee ?? userState.last_payee);
     const dateFrom =
-      parsed.dateRange?.from ?? (parsed.payee ? undefined : userState.last_date_from ?? undefined);
+      parsed.dateRange?.from ??
+      (parsed.payee || isOpenEnded ? undefined : userState.last_date_from ?? undefined);
     const dateTo =
-      parsed.dateRange?.to ?? (parsed.payee ? undefined : userState.last_date_to ?? undefined);
+      parsed.dateRange?.to ??
+      (parsed.payee || isOpenEnded ? undefined : userState.last_date_to ?? undefined);
 
     if (payee) {
       const matches = findMatchingPayees(db, payee, input.userId);
@@ -218,6 +368,20 @@ export async function handleIncomingTextMessage(
       lastDateTo: dateTo ?? null,
     });
     resetSttFailures(db, input.userId);
+
+    if (parsed.intent === 'list_payments') {
+      const rows = checkPayment(db, {
+        userId: input.userId,
+        payee: payee ?? undefined,
+        amount: parsed.amount ?? undefined,
+        dateFrom,
+        dateTo,
+      });
+      return {
+        reply: tpl.listPaymentsReply(rows, parsed.dateRange?.label),
+        language: lang,
+      };
+    }
 
     if (parsed.intent === 'check_payment') {
       const rows = checkPayment(db, {

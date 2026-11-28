@@ -347,7 +347,10 @@ function renderHomePage(): string {
         <div class="chips">
           <button type="button" class="chip" data-text="Did I pay Rahul 500?">Did I pay Rahul 500?</button>
           <button type="button" class="chip" data-text="Have I paid my electricity bill?">Electricity bill?</button>
-          <button type="button" class="chip" data-text="I gave Sunita 700 rupees cash today">Gave Sunita 700 cash</button>
+          <button type="button" class="chip" data-text="I paid Sunita 700 rupees today">Paid Sunita 700 today</button>
+          <button type="button" class="chip" data-text="I want to make a correction, I paid Sunita 500 not 700">Edit: Sunita 500 not 700</button>
+          <button type="button" class="chip" data-text="Delete my last payment">Delete last payment</button>
+          <button type="button" class="chip" data-text="Who all did I send money to today?">Who all today?</button>
           <button type="button" class="chip" data-text="क्या मैंने राहुल को 500 दिए?">क्या मैंने राहुल को 500 दिए?</button>
         </div>
       </section>

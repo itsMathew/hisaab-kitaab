@@ -50,6 +50,17 @@ export function createTables(db: SqliteDb): void {
       date TEXT NOT NULL,
       created_at TEXT NOT NULL
     );
+
+    CREATE TABLE IF NOT EXISTS pending_actions (
+      user_id TEXT PRIMARY KEY,
+      action_type TEXT NOT NULL CHECK (action_type IN ('edit', 'delete')),
+      payment_id INTEGER NOT NULL,
+      old_amount INTEGER NOT NULL,
+      new_amount INTEGER,
+      payee TEXT NOT NULL,
+      date TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
   `);
 
   // Migrate existing DBs created before user_id was added

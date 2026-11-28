@@ -121,3 +121,62 @@ export function setPendingCash(
 export function clearPendingCash(db: SqliteDb, userId: string): void {
   db.prepare('DELETE FROM pending_cash WHERE user_id = ?').run(userId);
 }
+
+export type PendingActionType = 'edit' | 'delete';
+
+export interface PendingActionEntry {
+  user_id: string;
+  action_type: PendingActionType;
+  payment_id: number;
+  old_amount: number;
+  new_amount: number | null;
+  payee: string;
+  date: string;
+  created_at: string;
+}
+
+export function getPendingAction(db: SqliteDb, userId: string): PendingActionEntry | null {
+  const row = db
+    .prepare('SELECT * FROM pending_actions WHERE user_id = ?')
+    .get(userId) as PendingActionEntry | undefined;
+  return row ?? null;
+}
+
+export function setPendingAction(
+  db: SqliteDb,
+  userId: string,
+  entry: {
+    actionType: PendingActionType;
+    paymentId: number;
+    oldAmount: number;
+    newAmount?: number | null;
+    payee: string;
+    date: string;
+  }
+): void {
+  db.prepare(
+    `INSERT INTO pending_actions (user_id, action_type, payment_id, old_amount, new_amount, payee, date, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(user_id) DO UPDATE SET
+       action_type = excluded.action_type,
+       payment_id = excluded.payment_id,
+       old_amount = excluded.old_amount,
+       new_amount = excluded.new_amount,
+       payee = excluded.payee,
+       date = excluded.date,
+       created_at = excluded.created_at`
+  ).run(
+    userId,
+    entry.actionType,
+    entry.paymentId,
+    Math.round(entry.oldAmount),
+    entry.newAmount !== undefined && entry.newAmount !== null ? Math.round(entry.newAmount) : null,
+    entry.payee.trim(),
+    entry.date,
+    new Date().toISOString()
+  );
+}
+
+export function clearPendingAction(db: SqliteDb, userId: string): void {
+  db.prepare('DELETE FROM pending_actions WHERE user_id = ?').run(userId);
+}

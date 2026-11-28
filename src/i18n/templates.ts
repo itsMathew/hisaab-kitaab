@@ -66,7 +66,13 @@ export interface ReplyTemplates {
   cashConfirmPrompt(amount: number, payee: string, dateLabel: DateLabel): string;
   cashSaved(amount: number, payee: string): string;
   cashDiscarded(): string;
+  editConfirmPrompt(oldAmount: number, newAmount: number, payee: string, date: string): string;
+  editSaved(oldAmount: number, newAmount: number, payee: string): string;
+  deleteConfirmPrompt(amount: number, payee: string, date: string): string;
+  deleteSaved(amount: number, payee: string): string;
+  actionDiscarded(): string;
   paymentFound(rows: PaymentRow[]): string;
+  listPaymentsReply(rows: PaymentRow[], dateLabel?: DateLabel | null): string;
   paymentNotFound(payee: string | null, amount: number | null, dateLabel?: DateLabel | null): string;
   totalSpent(total: number, count: number, payee: string | null, dateLabel?: DateLabel | null): string;
   breakdown(items: BreakdownItem[], grandTotal: number, dateLabel?: DateLabel | null): string;
@@ -88,13 +94,43 @@ const enTemplates: ReplyTemplates = {
   cashDiscarded() {
     return "Okay, I didn't save that payment.";
   },
+  editConfirmPrompt(oldAmount, newAmount, payee, date) {
+    return `Update ${payee} (${date}) from ${formatRupees(oldAmount)} to ${formatRupees(newAmount)}?`;
+  },
+  editSaved(oldAmount, newAmount, payee) {
+    return `Updated: ${payee} changed from ${formatRupees(oldAmount)} to ${formatRupees(newAmount)}.`;
+  },
+  deleteConfirmPrompt(amount, payee, date) {
+    return `Delete the ${formatRupees(amount)} payment to ${payee} (${date})?`;
+  },
+  deleteSaved(amount, payee) {
+    return `Deleted: ${formatRupees(amount)} payment to ${payee}.`;
+  },
+  actionDiscarded() {
+    return 'Okay, no changes were made.';
+  },
   paymentFound(rows) {
     const first = rows[0];
     if (rows.length === 1) {
       return `Yes, you paid ${formatRupees(first.amount)} to ${first.payee} via ${methodLabel('en', first.method)} on ${first.date}.`;
     }
+    const distinctPayees = new Set(rows.map((r) => r.payee));
+    if (distinctPayees.size > 1) {
+      return this.listPaymentsReply(rows);
+    }
     const total = rows.reduce((s, r) => s + r.amount, 0);
     return `Yes, I found ${rows.length} payments to ${first.payee} totaling ${formatRupees(total)}. Latest: ${formatRupees(first.amount)} on ${first.date}.`;
+  },
+  listPaymentsReply(rows, dateLabel) {
+    if (rows.length === 0) {
+      return this.paymentNotFound(null, null, dateLabel);
+    }
+    const when = dateLabel ? ` ${dateLabelText('en', dateLabel)}` : '';
+    const total = rows.reduce((s, r) => s + r.amount, 0);
+    const lines = rows
+      .slice(0, 8)
+      .map((r) => `- ${r.payee}: ${formatRupees(r.amount)} (${methodLabel('en', r.method)})`);
+    return `You made ${rows.length} ${rows.length === 1 ? 'payment' : 'payments'}${when} totaling ${formatRupees(total)}:\n${lines.join('\n')}`;
   },
   paymentNotFound(payee, amount, dateLabel) {
     const amt = amount !== null ? ` of ${formatRupees(amount)}` : '';
@@ -154,13 +190,43 @@ const hiTemplates: ReplyTemplates = {
   cashDiscarded() {
     return 'ठीक है, मैंने इसे सेव नहीं किया।';
   },
+  editConfirmPrompt(oldAmount, newAmount, payee, date) {
+    return `क्या ${payee} (${date}) का भुगतान ${formatRupees(oldAmount)} से बदलकर ${formatRupees(newAmount)} कर दूँ?`;
+  },
+  editSaved(oldAmount, newAmount, payee) {
+    return `अपडेट हो गया: ${payee} का भुगतान ${formatRupees(oldAmount)} से ${formatRupees(newAmount)} कर दिया गया।`;
+  },
+  deleteConfirmPrompt(amount, payee, date) {
+    return `क्या ${payee} (${date}) का ${formatRupees(amount)} का भुगतान हटा दूँ?`;
+  },
+  deleteSaved(amount, payee) {
+    return `हटा दिया गया: ${payee} को ${formatRupees(amount)} का भुगतान।`;
+  },
+  actionDiscarded() {
+    return 'ठीक है, कोई बदलाव नहीं किया गया।';
+  },
   paymentFound(rows) {
     const first = rows[0];
     if (rows.length === 1) {
       return `हाँ, आपने ${first.payee} को ${formatRupees(first.amount)} (${methodLabel('hi', first.method)}) ${first.date} को दिए हैं।`;
     }
+    const distinctPayees = new Set(rows.map((r) => r.payee));
+    if (distinctPayees.size > 1) {
+      return this.listPaymentsReply(rows);
+    }
     const total = rows.reduce((s, r) => s + r.amount, 0);
     return `हाँ, ${first.payee} को ${rows.length} भुगतान मिले, कुल ${formatRupees(total)}। आखिरी भुगतान: ${formatRupees(first.amount)} (${first.date})।`;
+  },
+  listPaymentsReply(rows, dateLabel) {
+    if (rows.length === 0) {
+      return this.paymentNotFound(null, null, dateLabel);
+    }
+    const when = dateLabel ? ` ${dateLabelText('hi', dateLabel)}` : '';
+    const total = rows.reduce((s, r) => s + r.amount, 0);
+    const lines = rows
+      .slice(0, 8)
+      .map((r) => `- ${r.payee}: ${formatRupees(r.amount)} (${methodLabel('hi', r.method)})`);
+    return `आपने${when} ${rows.length} भुगतान किए, कुल ${formatRupees(total)}:\n${lines.join('\n')}`;
   },
   paymentNotFound(payee, amount, dateLabel) {
     const amt = amount !== null ? ` ${formatRupees(amount)} का` : '';
@@ -220,13 +286,43 @@ const mrTemplates: ReplyTemplates = {
   cashDiscarded() {
     return 'ठीक आहे, मी हे पेमेंट सेव्ह केले नाही.';
   },
+  editConfirmPrompt(oldAmount, newAmount, payee, date) {
+    return `${payee} (${date}) चे पेमेंट ${formatRupees(oldAmount)} वरून ${formatRupees(newAmount)} करावे का?`;
+  },
+  editSaved(oldAmount, newAmount, payee) {
+    return `अपडेट झाले: ${payee} चे पेमेंट ${formatRupees(oldAmount)} वरून ${formatRupees(newAmount)} केले.`;
+  },
+  deleteConfirmPrompt(amount, payee, date) {
+    return `${payee} (${date}) चे ${formatRupees(amount)} चे पेमेंट काढून टाकावे का?`;
+  },
+  deleteSaved(amount, payee) {
+    return `काढून टाकले: ${payee} यांचे ${formatRupees(amount)} पेमेंट.`;
+  },
+  actionDiscarded() {
+    return 'ठीक आहे, कोणताही बदल केला नाही.';
+  },
   paymentFound(rows) {
     const first = rows[0];
     if (rows.length === 1) {
       return `होय, तुम्ही ${first.payee} यांना ${formatRupees(first.amount)} (${methodLabel('mr', first.method)}) ${first.date} रोजी दिले आहेत.`;
     }
+    const distinctPayees = new Set(rows.map((r) => r.payee));
+    if (distinctPayees.size > 1) {
+      return this.listPaymentsReply(rows);
+    }
     const total = rows.reduce((s, r) => s + r.amount, 0);
     return `होय, ${first.payee} यांना ${rows.length} पेमेंट सापडले, एकूण ${formatRupees(total)}. शेवटचे पेमेंट: ${formatRupees(first.amount)} (${first.date}).`;
+  },
+  listPaymentsReply(rows, dateLabel) {
+    if (rows.length === 0) {
+      return this.paymentNotFound(null, null, dateLabel);
+    }
+    const when = dateLabel ? ` ${dateLabelText('mr', dateLabel)}` : '';
+    const total = rows.reduce((s, r) => s + r.amount, 0);
+    const lines = rows
+      .slice(0, 8)
+      .map((r) => `- ${r.payee}: ${formatRupees(r.amount)} (${methodLabel('mr', r.method)})`);
+    return `तुम्ही${when} ${rows.length} पेमेंट केले, एकूण ${formatRupees(total)}:\n${lines.join('\n')}`;
   },
   paymentNotFound(payee, amount, dateLabel) {
     const amt = amount !== null ? ` ${formatRupees(amount)} चे` : '';
@@ -286,13 +382,43 @@ const mlTemplates: ReplyTemplates = {
   cashDiscarded() {
     return 'ശരി, ഞാൻ അത് സേവ് ചെയ്തില്ല.';
   },
+  editConfirmPrompt(oldAmount, newAmount, payee, date) {
+    return `${payee} (${date}) പേയ്മെന്റ് ${formatRupees(oldAmount)}-ൽ നിന്ന് ${formatRupees(newAmount)} ആക്കി മാറ്റണോ?`;
+  },
+  editSaved(oldAmount, newAmount, payee) {
+    return `അപ്ഡേറ്റ് ചെയ്തു: ${payee} പേയ്മെന്റ് ${formatRupees(oldAmount)}-ൽ നിന്ന് ${formatRupees(newAmount)} ആക്കി.`;
+  },
+  deleteConfirmPrompt(amount, payee, date) {
+    return `${payee} (${date})-നുള്ള ${formatRupees(amount)} പേയ്മെന്റ് ഡിലീറ്റ് ചെയ്യണോ?`;
+  },
+  deleteSaved(amount, payee) {
+    return `ഡിലീറ്റ് ചെയ്തു: ${payee}-നുള്ള ${formatRupees(amount)} പേയ്മെന്റ്.`;
+  },
+  actionDiscarded() {
+    return 'ശരി, മാറ്റങ്ങളൊന്നും വരുത്തിയില്ല.';
+  },
   paymentFound(rows) {
     const first = rows[0];
     if (rows.length === 1) {
       return `അതെ, നിങ്ങൾ ${first.payee}-ന് ${formatRupees(first.amount)} (${methodLabel('ml', first.method)}) ${first.date}-ന് നൽകിയിട്ടുണ്ട്.`;
     }
+    const distinctPayees = new Set(rows.map((r) => r.payee));
+    if (distinctPayees.size > 1) {
+      return this.listPaymentsReply(rows);
+    }
     const total = rows.reduce((s, r) => s + r.amount, 0);
     return `അതെ, ${first.payee}-ന് ${rows.length} പേയ്മെന്റുകൾ കണ്ടെത്തി, ആകെ ${formatRupees(total)}. അവസാനത്തേത്: ${formatRupees(first.amount)} (${first.date}).`;
+  },
+  listPaymentsReply(rows, dateLabel) {
+    if (rows.length === 0) {
+      return this.paymentNotFound(null, null, dateLabel);
+    }
+    const when = dateLabel ? ` ${dateLabelText('ml', dateLabel)}` : '';
+    const total = rows.reduce((s, r) => s + r.amount, 0);
+    const lines = rows
+      .slice(0, 8)
+      .map((r) => `- ${r.payee}: ${formatRupees(r.amount)} (${methodLabel('ml', r.method)})`);
+    return `നിങ്ങൾ${when} ${rows.length} പേയ്മെന്റുകൾ നടത്തി, ആകെ ${formatRupees(total)}:\n${lines.join('\n')}`;
   },
   paymentNotFound(payee, amount, dateLabel) {
     const amt = amount !== null ? ` ${formatRupees(amount)}-ന്റെ` : '';

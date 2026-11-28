@@ -5,8 +5,11 @@ import { parseNumberAmount } from './numberWords';
 export type Intent =
   | 'log_cash'
   | 'check_payment'
+  | 'list_payments'
   | 'total_spent'
   | 'breakdown'
+  | 'edit_payment'
+  | 'delete_payment'
   | 'confirm_yes'
   | 'confirm_no'
   | 'change_language'
@@ -16,10 +19,12 @@ export type Intent =
 export interface ParsedQuery {
   intent: Intent;
   amount: number | null;
+  oldAmount?: number | null;
   payee: string | null;
   dateRange: ResolvedDateRange | null;
   targetLanguage: Language | null;
   detectedScriptLanguage: Language | null;
+  isOpenEndedPayee?: boolean;
 }
 
 const KNOWN_PAYEE_ALIASES: Array<{ pattern: RegExp; canonical: string }> = [
@@ -81,6 +86,28 @@ export function normalizePayeeAlias(payee: string): string {
   return payee.trim();
 }
 
+export function hasOpenEndedPayeePhrase(text: string): boolean {
+  const trimmed = text.trim();
+  if (
+    /\b(anyone|anybody|someone|somebody|everyone|everybody|who\s+all|whom\s+all|all\s+payments?|all\s+payees?)\b/i.test(
+      trimmed
+    ) ||
+    /\bwho\b.*\b(paid|pay|sent|send|gave|give)\b/i.test(trimmed) ||
+    /\b(paid|pay|sent|send|gave|give)\b.*\bwho\b/i.test(trimmed) ||
+    /\b(koi|kisi(\s*ko)?|kisko|kis\s*kis(\s*ko)?|sab(\s*ko)?|sabko|kaun(\s*kaun)?)\b/i.test(
+      trimmed
+    ) ||
+    /(कोई|किसी(\s*को)?|किसको|किस[\s-]*किस(\s*को)?|सब(\s*को)?|सबको|कौन[\s-]*कौन)/.test(
+      trimmed
+    ) ||
+    /(कोणाला|कोणा[\s-]*कोणाला|कुणाला|सगळ्यांना)/.test(trimmed) ||
+    /(ആർക്കെങ്കിലും|ആരെയെങ്കിലും|ആർക്കൊക്കെ|എല്ലാവർക്കും)/.test(trimmed)
+  ) {
+    return true;
+  }
+  return false;
+}
+
 export function extractPayee(text: string): string | null {
   for (const alias of KNOWN_PAYEE_ALIASES) {
     if (alias.pattern.test(text)) {
@@ -108,7 +135,13 @@ export function extractPayee(text: string): string | null {
   ];
   const stopWords = new Set([
     'today', 'yesterday', 'cash', 'rupees', 'rs', 'inr', 'this', 'last', 'month',
-    'week', 'the', 'my', 'have', 'did', 'how', 'much', 'where', 'did', 'go',
+    'week', 'the', 'my', 'have', 'did', 'how', 'much', 'where', 'go',
+    'anyone', 'anybody', 'someone', 'somebody', 'everyone', 'everybody',
+    'all', 'people', 'person', 'money', 'amount', 'payment', 'payments',
+    'paise', 'paisa', 'rupaye', 'koi', 'kisi', 'kisiko', 'kisko', 'sab',
+    'sabko', 'kaun', 'whom', 'who',
+    'कोई', 'किसी', 'किसको', 'किस', 'सब', 'सबको', 'कौन', 'पैसे', 'रुपये',
+    'कोणाला', 'कुणाला',
   ]);
 
   for (const regex of enPatterns) {
@@ -128,6 +161,44 @@ export function extractPayee(text: string): string | null {
   }
 
   return null;
+}
+
+function parseNumericToken(raw: string): number | null {
+  const n = Number(raw.replace(/,/g, ''));
+  return Number.isFinite(n) && n > 0 ? Math.round(n) : null;
+}
+
+function extractEditAmounts(text: string): { newAmount: number | null; oldAmount: number | null } {
+  // e.g. "500 not 700" or "500 instead of 700"
+  const newNotOld = text.match(/\b(\d[\d,]*)\s+(?:not|instead\s+of)\s+(\d[\d,]*)\b/i);
+  if (newNotOld) {
+    return {
+      newAmount: parseNumericToken(newNotOld[1]),
+      oldAmount: parseNumericToken(newNotOld[2]),
+    };
+  }
+
+  // e.g. "not 700, 500" or "instead of 700 it was 500"
+  const oldThenNew = text.match(
+    /\b(?:not|instead\s+of)\s+(\d[\d,]*)[,\s]+(?:it\s+was|it's|its|actually|paid|gave|sent|make\s+it)?\s*(\d[\d,]*)\b/i
+  );
+  if (oldThenNew) {
+    return {
+      newAmount: parseNumericToken(oldThenNew[2]),
+      oldAmount: parseNumericToken(oldThenNew[1]),
+    };
+  }
+
+  // e.g. "change 700 to 500" or "from 700 to 500"
+  const fromTo = text.match(/\b(?:from\s+)?(\d[\d,]*)\s+(?:to|->)\s+(\d[\d,]*)\b/i);
+  if (fromTo) {
+    return {
+      newAmount: parseNumericToken(fromTo[2]),
+      oldAmount: parseNumericToken(fromTo[1]),
+    };
+  }
+
+  return { newAmount: parseNumberAmount(text), oldAmount: null };
 }
 
 export function parseWithRules(text: string, now = new Date()): ParsedQuery {
@@ -194,16 +265,57 @@ export function parseWithRules(text: string, now = new Date()): ParsedQuery {
   const amount = parseNumberAmount(trimmed);
   const payee = extractPayee(trimmed);
   const dateRange = resolveDateRange(trimmed, now);
+  const isOpenEndedPayee = payee === null && hasOpenEndedPayeePhrase(trimmed);
 
-  // 3. Log cash ("I gave Sunita 700 rupees cash today", "Sunita ko 700 cash diye")
+  // 3a. Edit / correction ("i want to make a correction i paid sunita 500 not 700", "change Rahul payment to 600")
+  const hasEditCue =
+    /\b(correction|correct|edit|update|change|modify|instead\s+of|not\s+\d+)\b/i.test(lower) ||
+    /(सुधार|बदल|गलत|बदला|तिरुत्तുക|തിരുത്തുക|മാറ്റുക)/.test(trimmed);
+
+  if (hasEditCue) {
+    const { newAmount, oldAmount } = extractEditAmounts(trimmed);
+    return {
+      intent: 'edit_payment',
+      amount: newAmount,
+      oldAmount,
+      payee,
+      dateRange,
+      targetLanguage: null,
+      detectedScriptLanguage,
+      isOpenEndedPayee: false,
+    };
+  }
+
+  // 3b. Delete / remove ("delete my last payment", "remove 700 payment to Sunita")
+  const hasDeleteCue =
+    /\b(delete|remove|erase|undo)\b/i.test(lower) ||
+    /(हटा|डिलीट|मिटा|काढ|रद्द|കളയുക|നീക്കം)/.test(trimmed);
+
+  if (hasDeleteCue) {
+    return {
+      intent: 'delete_payment',
+      amount,
+      payee,
+      dateRange,
+      targetLanguage: null,
+      detectedScriptLanguage,
+      isOpenEndedPayee: false,
+    };
+  }
+
+  // 4. Log payment ("I gave Sunita 700 rupees today", "I paid Sunita 700 rupees today", "Sunita ko 700 diye")
   const isQuestion =
     trimmed.includes('?') ||
-    /^(did|have|how|where|what|when|kya|kitna|kitne|kahan|कहाँ|क्या|कितना|कितने)\b/i.test(lower) ||
+    /^(did|have|how|where|what|when|who|whom|kya|kitna|kitne|kahan|kaun|कहाँ|क्या|कितना|कितने|कौन)\b/i.test(lower) ||
     /\b(kya|क्या)\b/i.test(lower);
 
   const hasCashCue =
-    /\b(cash|nakad|naqad|gave|given|diye|diya|de\s+diya)\b/i.test(lower) ||
-    /(नकद|कैश|दिए|दिया|रोख|दिले|പണം|കൊടുത്തു)/.test(trimmed);
+    /\b(cash|nakad|naqad|gave|given|paid|pay|sent|send|transferred|spent|diye|diya|de\s+diya|bhara|bheja|bheje)\b/i.test(
+      lower
+    ) ||
+    /(नकद|कैश|दिए|दिया|भेजा|भेजे|भरा|रोख|दिले|भरले|പണം|കൊടുത്തു|അയച്ചു|അടച്ചു)/.test(
+      trimmed
+    );
 
   if (!isQuestion && hasCashCue && amount !== null && payee !== null) {
     return {
@@ -213,12 +325,13 @@ export function parseWithRules(text: string, now = new Date()): ParsedQuery {
       dateRange,
       targetLanguage: null,
       detectedScriptLanguage,
+      isOpenEndedPayee: false,
     };
   }
 
   // 4. Breakdown ("Where did my 3,000 go last week?", "kahan gaye", "kharch")
   if (
-    /\b(where\s+did|breakdown|summary|list|kahan\s+gaye|kaha\s+gaye|kahan\s+kharch|hisab|hisaab)\b/i.test(
+    /\b(where\s+did|breakdown|summary|kahan\s+gaye|kaha\s+gaye|kahan\s+kharch|hisab|hisaab)\b/i.test(
       lower
     ) ||
     /(कहाँ\s+गए|कहां\s+गए|कहाँ\s+खर्च|हिसाब|ब्योरा|कुठे\s+गेले|खर्च|എവിടെ\s+പോയി)/.test(trimmed)
@@ -230,6 +343,7 @@ export function parseWithRules(text: string, now = new Date()): ParsedQuery {
       dateRange,
       targetLanguage: null,
       detectedScriptLanguage,
+      isOpenEndedPayee,
     };
   }
 
@@ -245,13 +359,27 @@ export function parseWithRules(text: string, now = new Date()): ParsedQuery {
       dateRange,
       targetLanguage: null,
       detectedScriptLanguage,
+      isOpenEndedPayee,
     };
   }
 
-  // 6. Check payment ("Did I pay Rahul 500?", "Have I paid my electricity bill?", "kya maine Rahul ko 500 diye?")
+  // 6. Open-ended list queries ("Did I send money to anyone today?", "Who all did I pay today?", "list payments")
+  if (isOpenEndedPayee || /\b(list\s+payments?|show\s+payments?|all\s+payments?)\b/i.test(lower)) {
+    return {
+      intent: 'list_payments',
+      amount,
+      payee: null,
+      dateRange,
+      targetLanguage: null,
+      detectedScriptLanguage,
+      isOpenEndedPayee: true,
+    };
+  }
+
+  // 7. Check payment ("Did I pay Rahul 500?", "Have I paid my electricity bill?", "kya maine Rahul ko 500 diye?")
   if (
-    /\b(did\s+i|have\s+i|paid|pay|bhara|diya|diye|mila|check)\b/i.test(lower) ||
-    /(दिए|दिया|भरा|भुगतान|पेमेंट|दिले|भरले|കൊടുത്തോ|അടച്ചോ)/.test(trimmed) ||
+    /\b(did\s+i|have\s+i|paid|pay|sent|send|bhara|diya|diye|bheja|bheje|mila|check)\b/i.test(lower) ||
+    /(दिए|दिया|भेजा|भेजे|भरा|भुगतान|पेमेंट|दिले|भरले|കൊടുത്തോ|അടച്ചോ)/.test(trimmed) ||
     payee !== null
   ) {
     return {
@@ -261,6 +389,7 @@ export function parseWithRules(text: string, now = new Date()): ParsedQuery {
       dateRange,
       targetLanguage: null,
       detectedScriptLanguage,
+      isOpenEndedPayee,
     };
   }
 
@@ -271,5 +400,6 @@ export function parseWithRules(text: string, now = new Date()): ParsedQuery {
     dateRange,
     targetLanguage: null,
     detectedScriptLanguage,
+    isOpenEndedPayee,
   };
 }

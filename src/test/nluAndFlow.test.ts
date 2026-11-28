@@ -365,3 +365,133 @@ test('phonetic/fuzzy payee matching finds Mathew when queried as Matthew', async
   assert.match(res.reply, /mathew/i);
   db.close();
 });
+
+test('open-ended payee queries ("anyone", "who all", "kisi ko") list payments and ignore last_payee', async () => {
+  const db = await createTestDb();
+
+  // Log two cash payments today for a dedicated user
+  await handleIncomingTextMessage({
+    userId: 'u-broad',
+    text: 'I gave Rahul 500 cash today',
+    preferredLanguage: 'en',
+    db,
+  });
+  await handleIncomingTextMessage({
+    userId: 'u-broad',
+    text: 'yes',
+    preferredLanguage: 'en',
+    db,
+  });
+
+  await handleIncomingTextMessage({
+    userId: 'u-broad',
+    text: 'I gave Sunita 300 cash today',
+    preferredLanguage: 'en',
+    db,
+  });
+  await handleIncomingTextMessage({
+    userId: 'u-broad',
+    text: 'yes',
+    preferredLanguage: 'en',
+    db,
+  });
+
+  // Set last_payee to Rahul first
+  await handleIncomingTextMessage({
+    userId: 'u-broad',
+    text: 'Did I pay Rahul?',
+    preferredLanguage: 'en',
+    db,
+  });
+
+  // Broad query must NOT leak last_payee (Rahul) and should return both Rahul and Sunita
+  const anyoneRes = await handleIncomingTextMessage({
+    userId: 'u-broad',
+    text: 'did i send money to anyone today?',
+    preferredLanguage: 'en',
+    db,
+  });
+  assert.match(anyoneRes.reply, /2 payments/i);
+  assert.match(anyoneRes.reply, /800/);
+  assert.match(anyoneRes.reply, /Rahul/i);
+  assert.match(anyoneRes.reply, /Sunita/i);
+
+  const whoAllRes = await handleIncomingTextMessage({
+    userId: 'u-broad',
+    text: 'who all did i send money to today?',
+    preferredLanguage: 'en',
+    db,
+  });
+  assert.match(whoAllRes.reply, /2 payments/i);
+  assert.match(whoAllRes.reply, /Rahul/i);
+  assert.match(whoAllRes.reply, /Sunita/i);
+
+  // Hinglish open-ended query
+  const hiParsed = parseWithRules('kya maine aaj kisi ko paise bheje?');
+  assert.equal(hiParsed.intent, 'list_payments');
+  assert.equal(hiParsed.payee, null);
+  assert.equal(hiParsed.isOpenEndedPayee, true);
+
+  db.close();
+});
+
+test('"I paid Sunita 700 rupees today" logs payment after confirmation, and edit/delete work with confirmation', async () => {
+  const db = await createTestDb();
+
+  // 1. Log without saying "cash"
+  const logPrompt = await handleIncomingTextMessage({
+    userId: 'u-edit',
+    text: 'I paid Sunita 700 rupees today',
+    preferredLanguage: 'en',
+    db,
+  });
+  assert.match(logPrompt.reply, /Noted: ₹700 cash to Sunita/i);
+
+  const logConfirm = await handleIncomingTextMessage({
+    userId: 'u-edit',
+    text: 'yes',
+    preferredLanguage: 'en',
+    db,
+  });
+  assert.match(logConfirm.reply, /Saved: ₹700 cash to Sunita/i);
+  assert.equal(checkPayment(db, { userId: 'u-edit', payee: 'Sunita', amount: 700 }).length, 1);
+
+  // 2. Edit / correction: 700 -> 500
+  const editPrompt = await handleIncomingTextMessage({
+    userId: 'u-edit',
+    text: 'i want to make a correction i paid sunita 500 not 700',
+    preferredLanguage: 'en',
+    db,
+  });
+  assert.match(editPrompt.reply, /Update Sunita.*₹700.*₹500/i);
+
+  const editConfirm = await handleIncomingTextMessage({
+    userId: 'u-edit',
+    text: 'yes',
+    preferredLanguage: 'en',
+    db,
+  });
+  assert.match(editConfirm.reply, /Updated: Sunita changed from ₹700 to ₹500/i);
+  assert.equal(checkPayment(db, { userId: 'u-edit', payee: 'Sunita', amount: 700 }).length, 0);
+  assert.equal(checkPayment(db, { userId: 'u-edit', payee: 'Sunita', amount: 500 }).length, 1);
+
+  // 3. Delete last payment
+  const delPrompt = await handleIncomingTextMessage({
+    userId: 'u-edit',
+    text: 'delete my last payment',
+    preferredLanguage: 'en',
+    db,
+  });
+  assert.match(delPrompt.reply, /Delete the ₹500 payment to Sunita/i);
+
+  const delConfirm = await handleIncomingTextMessage({
+    userId: 'u-edit',
+    text: 'yes',
+    preferredLanguage: 'en',
+    db,
+  });
+  assert.match(delConfirm.reply, /Deleted: ₹500 payment to Sunita/i);
+  assert.equal(checkPayment(db, { userId: 'u-edit', payee: 'Sunita' }).length, 0);
+
+  db.close();
+});
