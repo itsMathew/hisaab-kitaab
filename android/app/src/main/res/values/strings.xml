@@ -1,3 +1,96 @@
 <resources>
-    <string name="app_name">Hisaab Kitaab Reader</string>
+    <string name="app_name">Hisaab Kitaab</string>
+    <string name="back">Back</string>
+    <string name="next">Continue</string>
+    <string name="skip">Skip</string>
+    <string name="skip_for_now">Skip for now</string>
+    <string name="yes">Yes</string>
+    <string name="no">No</string>
+    <string name="save">Save</string>
+    <string name="cancel">Cancel</string>
+    <string name="retry">Try again</string>
+
+    <!-- Onboarding -->
+    <string name="onb_lang_title">Choose your language</string>
+    <string name="onb_name_title">What is your name?</string>
+    <string name="onb_name_hint">Optional (for greetings)</string>
+    <string name="onb_tts_title">Should I speak my answers?</string>
+    <string name="onb_tts_all">Always</string>
+    <string name="onb_tts_voice_only">Only when you speak</string>
+    <string name="onb_tts_none">Never</string>
+    <string name="onb_mic_title">Microphone access</string>
+    <string name="onb_mic_desc">Let me listen when you tap the microphone button.</string>
+    <string name="onb_mic_allow">Allow Microphone</string>
+    <string name="onb_sms_title">SMS permission</string>
+    <string name="onb_sms_desc">Messages are read on your phone only and are never sent anywhere.</string>
+    <string name="onb_sms_allow">Allow SMS</string>
+    <string name="onb_scanning">Checking recent bank SMS…</string>
+    <string name="onb_scan_done">Found %1$d payments on this phone.</string>
+    <string name="onb_wa_title">Connect WhatsApp</string>
+    <string name="onb_wa_desc">Tap below to get your pairing code from WhatsApp, then paste it here.</string>
+    <string name="onb_wa_open">Get Pairing Code on WhatsApp</string>
+    <string name="onb_wa_code_label">Pairing Code</string>
+    <string name="onb_wa_code_error">Please enter a valid pairing code.</string>
+    <string name="onb_done_title">You\'re ready</string>
+    <string name="onb_done_desc">Tap the mic and say something.</string>
+    <string name="onb_start">Start</string>
+
+    <!-- Tabs -->
+    <string name="tab_ledger">Ledger</string>
+    <string name="tab_mic">Speak</string>
+    <string name="tab_settings">Settings</string>
+
+    <!-- Chat -->
+    <string name="chat_empty">Tap the mic below and ask about your payments.</string>
+    <string name="chip_who_today">Who did I pay today?</string>
+    <string name="chip_paid_template">I paid Sunita 700 rupees today</string>
+    <string name="chip_edit_template">Change a payment</string>
+    <string name="chip_delete_template">Delete a payment</string>
+    <string name="play_again">Play again</string>
+    <string name="state_idle">Tap mic to speak</string>
+    <string name="state_listening">Listening…</string>
+    <string name="state_understanding">Understanding…</string>
+    <string name="state_speaking">Speaking…</string>
+    <string name="type_hint">Type your message</string>
+    <string name="send">Send</string>
+    <string name="keyboard_label">Type</string>
+    <string name="offline_banner">No internet connection. Please check Wi-Fi or mobile data.</string>
+    <string name="err_mic_denied">Microphone permission is needed to record voice.</string>
+    <string name="err_nothing_heard">I couldn\'t hear anything. Please try again.</string>
+    <string name="err_request_failed">Could not reach the server. Please try again.</string>
+
+    <!-- Ledger -->
+    <string name="ledger_title">Payment Ledger</string>
+    <string name="ledger_month_total">This month: %1$s</string>
+    <string name="filter_today">Today</string>
+    <string name="filter_week">This week</string>
+    <string name="filter_month">This month</string>
+    <string name="filter_all">All</string>
+    <string name="ledger_empty">No payments found.</string>
+    <string name="source_sms">SMS</string>
+    <string name="source_whatsapp">WhatsApp</string>
+    <string name="source_app">App</string>
+    <string name="edit_payment">Edit</string>
+    <string name="delete_payment">Delete</string>
+    <string name="delete_confirm_title">Delete this payment?</string>
+    <string name="delete_confirm_msg">Remove %1$s to %2$s?</string>
+    <string name="amount_label">Amount (₹)</string>
+    <string name="payee_label">Paid to</string>
+    <string name="date_label">Date (YYYY-MM-DD)</string>
+    <string name="load_demo_data">Load sample data</string>
+
+    <!-- Settings -->
+    <string name="settings_title">Settings</string>
+    <string name="set_language">Language</string>
+    <string name="set_voice">Voice replies</string>
+    <string name="set_name">Your name</string>
+    <string name="set_whatsapp">WhatsApp connection</string>
+    <string name="set_sms">SMS access</string>
+    <string name="set_help">Help &amp; About</string>
+    <string name="wa_connected">Connected (%1$s)</string>
+    <string name="wa_repair">Re-pair WhatsApp</string>
+    <string name="sms_granted">SMS access granted</string>
+    <string name="sms_missing">SMS access not granted</string>
+    <string name="open_app_settings">Open Phone Settings</string>
+    <string name="help_body">Hisaab Kitaab helps you track cash, UPI and bank payments by voice. SMS messages are parsed only on your phone and never sent to any server.</string>
 </resources>
