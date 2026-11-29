@@ -92,3 +92,68 @@ export async function sendWhatsappTextMessage(
   }
   return true;
 }
+
+export async function uploadWhatsappMedia(
+  buffer: Buffer,
+  mimeType: string,
+  filename: string,
+  options?: { token?: string; phoneNumberId?: string; fetchFn?: typeof fetch }
+): Promise<string | null> {
+  const token = (options?.token ?? config.whatsappToken).trim();
+  const phoneNumberId = (options?.phoneNumberId ?? config.whatsappPhoneNumberId).trim();
+  if (!token || !phoneNumberId) {
+    return null;
+  }
+  const fetchFn = options?.fetchFn ?? fetch;
+
+  const form = new FormData();
+  form.append('messaging_product', 'whatsapp');
+  form.append('type', mimeType);
+  form.append('file', new Blob([new Uint8Array(buffer)], { type: mimeType }), filename);
+
+  const res = await fetchFn(`${GRAPH_API_BASE}/${encodeURIComponent(phoneNumberId)}/media`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}` },
+    body: form,
+  });
+
+  if (!res.ok) {
+    console.warn(`[WhatsApp] Failed to upload media (${res.status})`);
+    return null;
+  }
+  const json = (await res.json()) as { id?: string };
+  return json.id ?? null;
+}
+
+export async function sendWhatsappAudioMessage(
+  to: string,
+  mediaId: string,
+  options?: { token?: string; phoneNumberId?: string; fetchFn?: typeof fetch }
+): Promise<boolean> {
+  const token = (options?.token ?? config.whatsappToken).trim();
+  const phoneNumberId = (options?.phoneNumberId ?? config.whatsappPhoneNumberId).trim();
+  if (!token || !phoneNumberId) {
+    return false;
+  }
+  const fetchFn = options?.fetchFn ?? fetch;
+
+  const res = await fetchFn(`${GRAPH_API_BASE}/${encodeURIComponent(phoneNumberId)}/messages`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      messaging_product: 'whatsapp',
+      to,
+      type: 'audio',
+      audio: { id: mediaId },
+    }),
+  });
+
+  if (!res.ok) {
+    console.warn(`[WhatsApp] Failed to send audio reply (${res.status})`);
+    return false;
+  }
+  return true;
+}

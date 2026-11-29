@@ -1,6 +1,7 @@
 import 'dotenv/config';
 
 export type SttProviderOption = 'sarvam' | 'wispr' | 'none' | '';
+export type TtsModeOption = 'voice_only' | 'all' | 'none';
 
 export interface AppConfig {
   port: number;
@@ -12,6 +13,7 @@ export interface AppConfig {
   sarvamApiKey: string;
   wisprApiKey: string;
   sttProvider: SttProviderOption;
+  ttsMode: TtsModeOption;
   llmApiKey: string;
 }
 
@@ -36,6 +38,14 @@ function readSttProvider(): SttProviderOption {
   return '';
 }
 
+function readTtsMode(): TtsModeOption {
+  const val = readEnv('TTS_MODE').toLowerCase();
+  if (val === 'all' || val === 'none' || val === 'voice_only') {
+    return val;
+  }
+  return 'voice_only';
+}
+
 export const config: AppConfig = {
   port: Number(readEnv('PORT', '3000')) || 3000,
   dbPath: readEnv('DB_PATH', './data/hisaab.db'),
@@ -46,6 +56,7 @@ export const config: AppConfig = {
   sarvamApiKey: readEnv('SARVAM_API_KEY'),
   wisprApiKey: readEnv('WISPR_API_KEY'),
   sttProvider: readSttProvider(),
+  ttsMode: readTtsMode(),
   llmApiKey: readEnv('LLM_API_KEY'),
 };
 
@@ -79,7 +90,7 @@ export function getServiceStatuses(): ServiceStatus[] {
       name: 'Sarvam AI STT',
       envKey: 'SARVAM_API_KEY',
       value: config.sarvamApiKey,
-      description: 'Preferred speech-to-text provider for Indian languages and code-mixed audio',
+      description: 'Preferred speech-to-text & text-to-speech provider for Indian languages',
     },
     {
       name: 'Wispr Flow STT',

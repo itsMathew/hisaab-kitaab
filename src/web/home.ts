@@ -11,6 +11,7 @@ import {
 import { isSupportedLanguage, Language, SUPPORTED_LANGUAGES } from '../i18n/types';
 import { parseBankSms } from '../nlu/smsParser';
 import { defaultSttRouter } from '../stt';
+import { defaultSarvamTts } from '../tts/sarvam';
 import { handleIncomingAudioMessage, handleIncomingTextMessage } from '../whatsapp/handler';
 
 function escapeHtml(text: string): string {
@@ -325,6 +326,12 @@ function renderHomePage(): string {
           <select id="langSelect">
             ${languageOptions}
           </select>
+          <label for="ttsModeSelect" style="margin-left:10px;"><strong>Voice Replies:</strong></label>
+          <select id="ttsModeSelect">
+            <option value="voice_only"${config.ttsMode === 'voice_only' ? ' selected' : ''}>Voice notes only</option>
+            <option value="all"${config.ttsMode === 'all' ? ' selected' : ''}>All responses</option>
+            <option value="none"${config.ttsMode === 'none' ? ' selected' : ''}>None (text only)</option>
+          </select>
         </div>
 
         <div id="chatBox" class="chat-box">
@@ -370,15 +377,44 @@ function renderHomePage(): string {
     const simForm = document.getElementById('simForm');
     const msgInput = document.getElementById('msgInput');
     const langSelect = document.getElementById('langSelect');
+    const ttsModeSelect = document.getElementById('ttsModeSelect');
     const sendBtn = document.getElementById('sendBtn');
     const recordBtn = document.getElementById('recordBtn');
     const audioFileInput = document.getElementById('audioFileInput');
     const voiceStatus = document.getElementById('voiceStatus');
 
-    function appendMessage(text, sender) {
+    const BCP47_MAP = { hi: 'hi-IN', en: 'en-IN', mr: 'mr-IN', ml: 'ml-IN' };
+
+    function playReplyAudio(text, lang, audioBase64, audioMimeType) {
+      if (audioBase64) {
+        const audio = new Audio('data:' + (audioMimeType || 'audio/mpeg') + ';base64,' + audioBase64);
+        audio.play().catch(() => {});
+        return;
+      }
+      if ('speechSynthesis' in window && text) {
+        window.speechSynthesis.cancel();
+        const utter = new SpeechSynthesisUtterance(text);
+        utter.lang = BCP47_MAP[lang] || 'hi-IN';
+        window.speechSynthesis.speak(utter);
+      }
+    }
+
+    function appendMessage(text, sender, speechInfo) {
       const div = document.createElement('div');
       div.className = 'msg ' + (sender === 'user' ? 'msg-user' : 'msg-bot');
       div.textContent = text;
+      if (sender === 'bot' && speechInfo && speechInfo.shouldSpeak) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.textContent = ' 🔊';
+        btn.title = 'Play voice reply';
+        btn.style.cssText = 'background:transparent;color:inherit;border:none;padding:0 4px;cursor:pointer;font-size:0.95rem;';
+        btn.addEventListener('click', () => {
+          playReplyAudio(text, speechInfo.lang, speechInfo.audioBase64, speechInfo.audioMimeType);
+        });
+        div.appendChild(btn);
+        playReplyAudio(text, speechInfo.lang, speechInfo.audioBase64, speechInfo.audioMimeType);
+      }
       chatBox.appendChild(div);
       chatBox.scrollTop = chatBox.scrollHeight;
     }
@@ -389,6 +425,9 @@ function renderHomePage(): string {
       msgInput.value = '';
       sendBtn.disabled = true;
 
+      const mode = ttsModeSelect ? ttsModeSelect.value : 'voice_only';
+      const shouldSpeak = mode === 'all';
+
       try {
         const res = await fetch('/api/simulate', {
           method: 'POST',
@@ -396,11 +435,18 @@ function renderHomePage(): string {
           body: JSON.stringify({
             userId: 'simulator-user',
             text,
-            language: langSelect.value
+            language: langSelect.value,
+            speak: shouldSpeak
           })
         });
         const data = await res.json();
-        appendMessage(data.reply || data.error || 'No response', 'bot');
+        const replyText = data.reply || data.error || 'No response';
+        appendMessage(replyText, 'bot', {
+          shouldSpeak,
+          lang: data.language || langSelect.value,
+          audioBase64: data.audioBase64,
+          audioMimeType: data.audioMimeType
+        });
       } catch (err) {
         appendMessage('Error connecting to server.', 'bot');
       } finally {
@@ -412,6 +458,9 @@ function renderHomePage(): string {
     async function sendAudioBlob(blob, filename) {
       appendMessage('[Voice note: ' + filename + ']', 'user');
       if (voiceStatus) voiceStatus.textContent = 'Transcribing...';
+
+      const mode = ttsModeSelect ? ttsModeSelect.value : 'voice_only';
+      const shouldSpeak = mode !== 'none';
 
       try {
         const arrayBuf = await blob.arrayBuffer();
@@ -430,11 +479,21 @@ function renderHomePage(): string {
             audioBase64,
             mimeType: blob.type || 'audio/ogg',
             filename,
-            language: langSelect.value
+            language: langSelect.value,
+            speak: shouldSpeak
           })
         });
         const data = await res.json();
-        appendMessage(data.reply || data.error || 'No response', 'bot');
+        if (data.transcript) {
+          appendMessage('Transcript: "' + data.transcript + '"', 'user');
+        }
+        const replyText = data.reply || data.error || 'No response';
+        appendMessage(replyText, 'bot', {
+          shouldSpeak,
+          lang: data.language || langSelect.value,
+          audioBase64: data.audioBase64,
+          audioMimeType: data.audioMimeType
+        });
       } catch (err) {
         appendMessage('Error sending voice note.', 'bot');
       } finally {
@@ -504,7 +563,12 @@ export function registerWebRoutes(app: Express): void {
   });
 
   app.post('/api/simulate', async (req: Request, res: Response) => {
-    const body = req.body as { userId?: unknown; text?: unknown; language?: unknown };
+    const body = req.body as {
+      userId?: unknown;
+      text?: unknown;
+      language?: unknown;
+      speak?: unknown;
+    };
     const text = typeof body?.text === 'string' ? body.text : '';
     const userId =
       typeof body?.userId === 'string' && body.userId.trim()
@@ -519,7 +583,23 @@ export function registerWebRoutes(app: Express): void {
       preferredLanguage,
     });
 
-    res.json(result);
+    const shouldSpeak = body?.speak === true || (body?.speak === undefined && config.ttsMode === 'all');
+    let audioBase64: string | undefined;
+    let audioMimeType: string | undefined;
+    if (shouldSpeak && defaultSarvamTts.isConfigured()) {
+      try {
+        const synth = await defaultSarvamTts.synthesize({
+          text: result.reply,
+          language: result.language,
+        });
+        audioBase64 = synth.audioBase64;
+        audioMimeType = synth.mimeType;
+      } catch (err) {
+        console.warn('[TTS] /api/simulate synthesis failed:', err instanceof Error ? err.message : err);
+      }
+    }
+
+    res.json({ ...result, audioBase64, audioMimeType });
   });
 
   app.post('/api/simulate-audio', async (req: Request, res: Response) => {
@@ -529,6 +609,7 @@ export function registerWebRoutes(app: Express): void {
       mimeType?: unknown;
       filename?: unknown;
       language?: unknown;
+      speak?: unknown;
     };
 
     const audioBase64 = typeof body?.audioBase64 === 'string' ? body.audioBase64 : '';
@@ -561,7 +642,51 @@ export function registerWebRoutes(app: Express): void {
       preferredLanguage,
     });
 
-    res.json(result);
+    const shouldSpeak =
+      body?.speak === true || (body?.speak === undefined && config.ttsMode !== 'none');
+    let replyAudioBase64: string | undefined;
+    let audioMimeType: string | undefined;
+    if (shouldSpeak && defaultSarvamTts.isConfigured()) {
+      try {
+        const synth = await defaultSarvamTts.synthesize({
+          text: result.reply,
+          language: result.language,
+        });
+        replyAudioBase64 = synth.audioBase64;
+        audioMimeType = synth.mimeType;
+      } catch (err) {
+        console.warn(
+          '[TTS] /api/simulate-audio synthesis failed:',
+          err instanceof Error ? err.message : err
+        );
+      }
+    }
+
+    res.json({ ...result, audioBase64: replyAudioBase64, audioMimeType });
+  });
+
+  app.post('/api/tts', async (req: Request, res: Response) => {
+    if (!defaultSarvamTts.isConfigured()) {
+      res.status(503).json({ error: 'SARVAM_API_KEY is not configured' });
+      return;
+    }
+    const body = req.body as { text?: unknown; language?: unknown };
+    const text = typeof body?.text === 'string' ? body.text.trim() : '';
+    if (!text) {
+      res.status(400).json({ error: 'text is required' });
+      return;
+    }
+    const rawLang = typeof body?.language === 'string' ? body.language : 'hi';
+    const language: Language = isSupportedLanguage(rawLang) ? rawLang : 'hi';
+
+    try {
+      const synth = await defaultSarvamTts.synthesize({ text, language });
+      res.json({ audioBase64: synth.audioBase64, mimeType: synth.mimeType });
+    } catch (err) {
+      res.status(502).json({
+        error: err instanceof Error ? err.message : 'TTS synthesis failed',
+      });
+    }
   });
 
   app.get('/api/payments', (req: Request, res: Response) => {
