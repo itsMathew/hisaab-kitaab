@@ -506,6 +506,16 @@ test('"I paid Sunita 700 rupees today" logs payment after confirmation, and edit
   assert.match(delConfirm.reply, /Deleted: ₹500 payment to Sunita/i);
   assert.equal(checkPayment(db, { userId: 'u-edit', payee: 'Sunita' }).length, 0);
 
+  // 4. Generic "i want to remove a payment" and "delete <payee>" parsing
+  const remParsed = parseWithRules('i want to remove a payment');
+  assert.equal(remParsed.intent, 'delete_payment');
+  assert.equal(remParsed.payee, null);
+
+  const delPayeeParsed = parseWithRules('delete Rahul 500');
+  assert.equal(delPayeeParsed.intent, 'delete_payment');
+  assert.equal(delPayeeParsed.payee, 'Rahul');
+  assert.equal(delPayeeParsed.amount, 500);
+
   db.close();
 });
 

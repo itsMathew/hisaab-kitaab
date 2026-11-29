@@ -1,8 +1,12 @@
 import { Express, Request, Response } from 'express';
 import { config } from '../config';
+import { Language } from '../i18n/types';
+import { defaultSarvamTts } from '../tts/sarvam';
 import {
   downloadWhatsappMedia,
+  sendWhatsappAudioMessage,
   sendWhatsappTextMessage,
+  uploadWhatsappMedia,
   verifyWebhookSignature,
 } from './cloudApi';
 import { handleIncomingAudioMessage, handleIncomingTextMessage } from './handler';
@@ -33,11 +37,24 @@ export async function processWebhookPayload(
   deps?: {
     downloadMedia?: typeof downloadWhatsappMedia;
     sendText?: typeof sendWhatsappTextMessage;
+    uploadMedia?: typeof uploadWhatsappMedia;
+    sendAudio?: typeof sendWhatsappAudioMessage;
+    synthesizeTts?: (input: { text: string; language: Language }) => Promise<{
+      audioBuffer: Buffer;
+      mimeType: string;
+    }>;
   }
-): Promise<Array<{ to: string; reply: string }>> {
+): Promise<Array<{ to: string; reply: string; voiceSent?: boolean }>> {
   const downloadFn = deps?.downloadMedia ?? downloadWhatsappMedia;
   const sendFn = deps?.sendText ?? sendWhatsappTextMessage;
-  const replies: Array<{ to: string; reply: string }> = [];
+  const uploadFn = deps?.uploadMedia ?? uploadWhatsappMedia;
+  const sendAudioFn = deps?.sendAudio ?? sendWhatsappAudioMessage;
+  const ttsFn =
+    deps?.synthesizeTts ??
+    (defaultSarvamTts.isConfigured()
+      ? (input) => defaultSarvamTts.synthesize(input)
+      : undefined);
+  const replies: Array<{ to: string; reply: string; voiceSent?: boolean }> = [];
 
   for (const entry of payload.entry ?? []) {
     for (const change of entry.changes ?? []) {
@@ -46,6 +63,8 @@ export async function processWebhookPayload(
         if (!from) continue;
 
         let botReplyText: string | null = null;
+        let replyLanguage: Language = 'hi';
+        const isVoiceMessage = msg.type === 'audio' && Boolean(msg.audio?.id);
 
         if (msg.type === 'text' && msg.text?.body) {
           const result = await handleIncomingTextMessage({
@@ -53,7 +72,8 @@ export async function processWebhookPayload(
             text: msg.text.body,
           });
           botReplyText = result.reply;
-        } else if (msg.type === 'audio' && msg.audio?.id) {
+          replyLanguage = result.language;
+        } else if (isVoiceMessage && msg.audio?.id) {
           try {
             const media = await downloadFn(msg.audio.id);
             const result = await handleIncomingAudioMessage({
@@ -63,6 +83,7 @@ export async function processWebhookPayload(
               filename: 'whatsapp-voice.ogg',
             });
             botReplyText = result.reply;
+            replyLanguage = result.language;
           } catch (err) {
             console.warn(
               `[WhatsApp] Audio download failed: ${err instanceof Error ? err.message : 'unknown'}`
@@ -72,8 +93,30 @@ export async function processWebhookPayload(
         }
 
         if (botReplyText) {
-          replies.push({ to: from, reply: botReplyText });
+          let voiceSent = false;
           await sendFn(from, botReplyText);
+
+          const shouldSendVoice =
+            config.ttsMode !== 'none' && (isVoiceMessage || config.ttsMode === 'all');
+          if (shouldSendVoice && ttsFn) {
+            try {
+              const synth = await ttsFn({ text: botReplyText, language: replyLanguage });
+              const mediaId = await uploadFn(
+                synth.audioBuffer,
+                synth.mimeType,
+                'hisaab-reply.mp3'
+              );
+              if (mediaId) {
+                voiceSent = await sendAudioFn(from, mediaId);
+              }
+            } catch (err) {
+              console.warn(
+                `[WhatsApp] Voice reply failed: ${err instanceof Error ? err.message : 'unknown'}`
+              );
+            }
+          }
+
+          replies.push({ to: from, reply: botReplyText, voiceSent });
         }
       }
     }
