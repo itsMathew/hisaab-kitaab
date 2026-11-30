@@ -3,6 +3,14 @@ import { config } from '../config';
 
 const GRAPH_API_BASE = 'https://graph.facebook.com/v21.0';
 
+async function readErrorBody(res: Response): Promise<string> {
+  try {
+    return (await res.text()).slice(0, 400);
+  } catch {
+    return '';
+  }
+}
+
 export function verifyWebhookSignature(
   rawBody: Buffer,
   signatureHeader: string | undefined,
@@ -87,7 +95,8 @@ export async function sendWhatsappTextMessage(
   });
 
   if (!res.ok) {
-    console.warn(`[WhatsApp] Failed to send reply (${res.status})`);
+    const detail = await readErrorBody(res);
+    console.warn(`[WhatsApp] Failed to send reply (${res.status}): ${detail}`);
     return false;
   }
   return true;
@@ -149,7 +158,8 @@ export async function uploadWhatsappMedia(
   });
 
   if (!res.ok) {
-    console.warn(`[WhatsApp] Failed to upload media (${res.status})`);
+    const detail = await readErrorBody(res);
+    console.warn(`[WhatsApp] Failed to upload media (${res.status}): ${detail}`);
     return null;
   }
   const json = (await res.json()) as { id?: string };
@@ -183,7 +193,8 @@ export async function sendWhatsappAudioMessage(
   });
 
   if (!res.ok) {
-    console.warn(`[WhatsApp] Failed to send audio reply (${res.status})`);
+    const detail = await readErrorBody(res);
+    console.warn(`[WhatsApp] Failed to send audio reply (${res.status}): ${detail}`);
     return false;
   }
   return true;
