@@ -6,14 +6,17 @@ services:
     environment:
       - PORT=3000
       - DB_PATH=/app/data/hisaab.db
+      - PUBLIC_URL=${PUBLIC_URL:-}
       - WHATSAPP_TOKEN=${WHATSAPP_TOKEN:-}
       - WHATSAPP_PHONE_NUMBER_ID=${WHATSAPP_PHONE_NUMBER_ID:-}
+      - WHATSAPP_BOT_NUMBER=${WHATSAPP_BOT_NUMBER:-15556369399}
       - VERIFY_TOKEN=${VERIFY_TOKEN:-}
       - APP_SECRET=${APP_SECRET:-}
       - SARVAM_API_KEY=${SARVAM_API_KEY:-}
-      - WISPR_API_KEY=${WISPR_API_KEY:-}
       - STT_PROVIDER=${STT_PROVIDER:-}
+      - TTS_MODE=${TTS_MODE:-voice_only}
       - LLM_API_KEY=${LLM_API_KEY:-}
+      - SARVAM_CHAT_MODEL=${SARVAM_CHAT_MODEL:-}
     volumes:
       - hisaab_data:/app/data
     restart: unless-stopped

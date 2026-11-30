@@ -1,80 +1,136 @@
 # Hisaab Kitaab
 
-Voice-first WhatsApp personal accountant for elderly users.
+Voice-first WhatsApp personal accountant for elderly users. Reads Indian bank/UPI debit SMS via an Android companion app, logs cash expenses by voice or text, and answers spending questions in **Hindi, Marathi, Malayalam, and English**.
 
-## Quick Start (Docker)
+- **Hosted Site:** https://hisaab-kitaab-production-192da128.up.railway.app ([Web Demo](https://hisaab-kitaab-production-192da128.up.railway.app/demo) · [Download APK](https://hisaab-kitaab-production-192da128.up.railway.app/download/hisaab-kitaab.apk))
+- **WhatsApp Bot:** https://wa.me/15558745298 (`+1 (555) 874-5298`)
 
-The app starts with **no `.env` file and no secret keys** using the built-in web simulator and rule-based parser:
+---
+
+## Web Routes
+
+| Route | Description |
+| :--- | :--- |
+| `GET /` | Landing page linking to the **Web Demo**, **WhatsApp Bot**, and **Android APK** |
+| `GET /demo` | WhatsApp-style web simulator (text, mic recording, audio upload) with a slide-in **Payment Ledger** |
+| `GET /download/hisaab-kitaab.apk` | Downloads the Android companion APK (`APK_PATH` or `android/app/release/app-release.apk`) |
+| `GET /pair?code=HK-XXXXXX` | Redirect page that opens the Android app via `hisaab://pair?code=...` |
+| `GET /api/config` | Returns public client config (`{ "whatsappBotNumber": "..." }`) used by the Android app |
+| `GET / POST /webhook` | Meta WhatsApp Cloud API webhook (marks incoming messages read with typing indicators) |
+
+---
+
+## 1. Quick Start (Local Development)
+
+**Prerequisites:** Node.js `>= 20.0.0`
+
+```bash
+npm install
+cp .env.example .env
+npm run build
+npm start
+```
+
+For hot-reload during development:
+
+```bash
+npm run dev
+```
+
+Open `http://localhost:3000` in your browser for the landing page, or `http://localhost:3000/demo` for the web simulator.
+
+> **Note:** The server starts even without API keys using the rule-based NLU parser and a seeded demo ledger (`HK-DEMO01`).
+
+### Docker
 
 ```bash
 docker compose up --build
 ```
 
-Open `http://localhost:3000` in your browser to view the live Payment Ledger and Chat Simulator.
+---
 
-## Local Development
+## 2. Environment Configuration
 
-```bash
-npm install
-npm run build
-npm start
-```
+Copy `.env.example` to `.env` and fill in the values you need:
 
-Run tests:
+### Server & APK
+- `PORT` — HTTP port (default: `3000`)
+- `DB_PATH` — SQLite file path (default: `./data/hisaab.db`)
+- `PUBLIC_URL` — Public HTTPS base URL (used for WhatsApp pairing links; falls back to `RAILWAY_PUBLIC_DOMAIN` if deployed on Railway)
+- `APK_PATH` — Path to the Android APK served at `/download/hisaab-kitaab.apk` (default: `android/app/release/app-release.apk`)
 
-```bash
-npm test
-```
+### WhatsApp Bot Number (Single Source of Truth)
+- `WHATSAPP_BOT_NUMBER` — The bot's public phone number (digits only, with country code, e.g. `15558745298`).
+  Changing this single variable updates:
+  - The WhatsApp links on `/` and `/demo`
+  - `GET /api/config`, which the Android app fetches so the bot number does not need to be hardcoded in the APK
 
-## Speech-to-Text & NLU Setup (Sarvam AI & Wispr Flow)
+### Speech-to-Text, TTS & NLU (Sarvam AI)
+Hisaab Kitaab uses **Sarvam AI** (`saaras:v3` for STT, `bulbul:v3` for TTS, and `sarvam-105b-conversations` for NLU).
 
-Hisaab Kitaab supports **Sarvam AI** (`saaras:v3` for STT, `sarvam-105b-conversations` for NLU) as the preferred provider for Indian languages and code-mixed audio, with **Wispr Flow** as STT fallback.
-
-1. Get an API subscription key from [Sarvam AI](https://dashboard.sarvam.ai/).
-2. Copy `.env.example` to `.env` and set `SARVAM_API_KEY`:
+1. Get an API key from [Sarvam AI](https://dashboard.sarvam.ai/).
+2. Set in `.env`:
    ```env
    SARVAM_API_KEY=your_sarvam_key_here
+   STT_PROVIDER=sarvam
+   TTS_MODE=voice_only
    ```
-3. Optional: set `STT_PROVIDER=sarvam` | `wispr` | `none`. When unset, the bot uses Sarvam if `SARVAM_API_KEY` is set, otherwise Wispr if `WISPR_API_KEY` is set, otherwise disables voice.
-4. Restart the app and use the **Voice Note Test** controls (Record Voice or Upload Audio) in the Chat Simulator on `http://localhost:3000`.
+   - `STT_PROVIDER`: `sarvam` or `none` (leave blank to auto-enable Sarvam when `SARVAM_API_KEY` is set).
+   - `TTS_MODE`: `voice_only` (speak replies to voice notes), `all` (speak all replies), or `none` (text only).
+   - `LLM_API_KEY` / `SARVAM_CHAT_MODEL`: optional overrides (defaults to `SARVAM_API_KEY` and `sarvam-105b-conversations`).
 
-## Connecting Meta WhatsApp Cloud API (Test Number + ngrok)
-
-1. Expose your local server with ngrok:
+### Meta WhatsApp Cloud API
+1. Expose your local server (for example with ngrok) or deploy to Railway:
    ```bash
    ngrok http 3000
    ```
-2. In `.env`, set:
+2. Set in `.env`:
    ```env
-   WHATSAPP_TOKEN=your_meta_temp_or_permanent_token
+   WHATSAPP_TOKEN=your_meta_token
    WHATSAPP_PHONE_NUMBER_ID=your_phone_number_id
+   WHATSAPP_BOT_NUMBER=15558745298
    VERIFY_TOKEN=my_verify_token
    APP_SECRET=your_app_secret
+   PUBLIC_URL=https://your-domain.example
    ```
 3. In the Meta Developer Dashboard (**WhatsApp -> Configuration**):
-   - Callback URL: `https://<your-ngrok-domain>/webhook`
-   - Verify token: `my_verify_token`
+   - **Callback URL:** `https://<your-domain>/webhook`
+   - **Verify token:** matches `VERIFY_TOKEN`
    - Subscribe to the `messages` webhook field.
 
-## Sample `/api/sms` Request
+---
+
+## 3. Android Companion App Setup
+
+The Android app (`android/`) reads bank and UPI debit SMS locally and syncs them to the user's WhatsApp ledger.
+
+1. Open the `android/` directory in **Android Studio** and let Gradle sync.
+2. Check `android/app/build.gradle.kts` if you want to customize the default `BACKEND_URL`:
+   - `release`: `https://hisaab-kitaab-production-192da128.up.railway.app`
+   - `debug`: `http://10.0.2.2:4000` (Android emulator localhost; also editable on the WhatsApp pairing screen in debug builds)
+3. Build and run on a device/emulator, or generate the release APK (`Build -> Generate Signed Bundle / APK`) at `android/app/release/app-release.apk` so it can be downloaded from `/download/hisaab-kitaab.apk`.
+
+### How Pairing Works
+- During onboarding, the app fetches the live WhatsApp bot number from `GET /api/config` (falling back to `BuildConfig.BOT_WHATSAPP_NUMBER` if offline).
+- Tapping **Open WhatsApp** opens a chat with the bot pre-filled with `pair`.
+- The bot replies with a pairing code (`HK-XXXXXX`) and a clickable `https://<PUBLIC_URL>/pair?code=HK-XXXXXX` link that deep-links back into the app (`hisaab://pair?code=...`).
+- Once paired, SMS transactions are uploaded to `POST /api/transactions` with `Authorization: Bearer HK-XXXXXX`.
+
+---
+
+## 4. Testing
+
+Run the TypeScript build and unit/integration test suite:
+
+```bash
+npm run build
+npm test
+```
+
+### Sample `/api/sms` Request
 
 ```bash
 curl -X POST http://localhost:3000/api/sms \
   -H "Content-Type: application/json" \
   -d '{"text":"Rs. 420.00 debited from A/c XX1234 on 27-Nov-26 to Ramesh Kirana via UPI. UPI Ref No 9988776655."}'
 ```
-
-## Android App & Hackathon Demo Script
-
-### Running the Android App
-1. Start the backend (`PORT=4000`, `SARVAM_API_KEY=...` in `.env`, then `npm start`) and expose it with `ngrok http 4000` (or use your hosted URL).
-2. Open `android/` in Android Studio (or build `android/app/build/outputs/apk/debug/app-debug.apk` with Gradle).
-3. In debug builds, you can override the **Debug Server URL** on the WhatsApp pairing step to point at your ngrok URL.
-
-### 6-Step Demo Script
-1. **Splash & Onboarding**: Open the app → watch the 4-script splash → pick **Hindi** (or **English**), enter a name, keep **Only when you speak**, allow Mic & SMS (runs local 90-day scan), and enter your WhatsApp pairing code (`HK-XXXXXX` from sending `"pair"` to the bot, or `HK-DEMO01` for local demo).
-2. **Voice Query**: Tap the big **96dp Mic** button and ask *"Who did I pay today?"* (or *"आज किस-किस को पैसे दिए?"*) → see transcript, reply, and hear spoken audio.
-3. **Voice Log + Confirmation**: Tap the mic and say *"I paid Sunita 700 rupees today"* → tap the **Yes** button inside the bot bubble → hear confirmation.
-4. **Ledger**: Switch to the **Ledger** tab → see the payment appear with **This month** total and filter chips.
-5. **Edit & Delete**: Tap the Sunita ₹700 card → **Edit** to ₹500 → **Delete** with confirmation dialog.
-6. **Settings**: Switch to **Settings** → change Language or Voice replies (`Always` / `Only when you speak` / `Never`) and see the UI update immediately.

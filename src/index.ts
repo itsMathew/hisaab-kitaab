@@ -24,7 +24,7 @@ if (require.main === module) {
   createApp()
     .then((app) => {
       app.listen(config.port, '0.0.0.0', () => {
-        console.log(`Hisaab Kitaab listening on http://0.0.0.0:${config.port}`);
+        console.log(`Hisaab Kitaab listening on http://localhost:${config.port}`);
       });
     })
     .catch((err) => {
