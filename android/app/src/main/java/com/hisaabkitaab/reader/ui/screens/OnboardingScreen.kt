@@ -53,6 +53,7 @@ import com.hisaabkitaab.reader.sms.InboxScanner
 import com.hisaabkitaab.reader.ui.theme.HisaabColors
 import com.hisaabkitaab.reader.ui.theme.HisaabDimens
 import com.hisaabkitaab.reader.work.UploadWorker
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -377,7 +378,7 @@ fun OnboardingScreen(
                                 prefs.serverUrl = serverUrl
                                 prefs.pairingCode = code
                                 prefs.whatsappNumber = userId
-                                scope.launch(Dispatchers.IO) {
+                                CoroutineScope(Dispatchers.IO).launch {
                                     val uploaded = UploadWorker.uploadAllPending(context)
                                     if (!uploaded) UploadWorker.enqueue(context)
                                 }
@@ -468,7 +469,7 @@ fun OnboardingScreen(
                                     prefs.serverUrl = serverUrl
                                     prefs.pairingCode = code
                                     prefs.whatsappNumber = userId
-                                    scope.launch(Dispatchers.IO) {
+                                    CoroutineScope(Dispatchers.IO).launch {
                                         val uploaded = UploadWorker.uploadAllPending(context)
                                         if (!uploaded) UploadWorker.enqueue(context)
                                     }

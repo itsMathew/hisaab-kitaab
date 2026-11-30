@@ -17,6 +17,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -33,6 +34,9 @@ import com.hisaabkitaab.reader.data.SecurePrefs
 import com.hisaabkitaab.reader.ui.screens.HomeScreen
 import com.hisaabkitaab.reader.ui.screens.LedgerScreen
 import com.hisaabkitaab.reader.ui.screens.OnboardingScreen
+import com.hisaabkitaab.reader.work.UploadWorker
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import com.hisaabkitaab.reader.ui.screens.SettingsScreen
 import com.hisaabkitaab.reader.ui.screens.SplashScreen
 import com.hisaabkitaab.reader.ui.theme.HisaabColors
@@ -101,6 +105,15 @@ private fun HisaabAppRoot(
             )
         }
         composable("main") {
+            val mainContext = LocalContext.current
+            LaunchedEffect(Unit) {
+                if (prefs.isPaired()) {
+                    val uploaded = withContext(Dispatchers.IO) {
+                        UploadWorker.uploadAllPending(mainContext)
+                    }
+                    if (!uploaded) UploadWorker.enqueue(mainContext)
+                }
+            }
             var tab by remember { mutableStateOf(MainTab.SPEAK) }
             Scaffold(
                 containerColor = HisaabColors.Background,
