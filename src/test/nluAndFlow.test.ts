@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { checkPayment, createTestDb } from '../db';
+import { checkPayment, createTestDb, insertPayment } from '../db';
 import { parseWithRules, resolveDateRange } from '../nlu';
 import { parseWithLlm } from '../nlu/llmParser';
 import { handleIncomingTextMessage } from '../whatsapp/handler';
@@ -376,6 +376,38 @@ test('rohan ko kitna does not falsely match Kirana Groceries (rashan)', async ()
   });
   assert.ok(!/Kirana Groceries/i.test(res.reply), `Unexpected match: ${res.reply}`);
   assert.match(res.reply, /Rohan/i);
+  db.close();
+});
+
+test('disambiguation follow-up "Sunita Devi" resolves cleanly instead of looping', async () => {
+  const db = await createTestDb();
+  insertPayment(db, {
+    userId: 'simulator-user',
+    amount: 300,
+    payee: 'Sunita',
+    method: 'cash',
+    date: '2026-11-30',
+    source: 'voice',
+  });
+
+  const ask = await handleIncomingTextMessage({
+    userId: 'simulator-user',
+    text: 'when did I pay Sunita',
+    preferredLanguage: 'en',
+    db,
+  });
+  assert.match(ask.reply, /Sunita/);
+  assert.match(ask.reply, /Sunita Devi/);
+
+  const followUp = await handleIncomingTextMessage({
+    userId: 'simulator-user',
+    text: 'Sunita Devi',
+    preferredLanguage: 'en',
+    db,
+  });
+  assert.match(followUp.reply, /1,500/);
+  assert.match(followUp.reply, /Sunita Devi/);
+  assert.ok(!/Which one/i.test(followUp.reply));
   db.close();
 });
 

@@ -157,6 +157,20 @@ async function processIncomingTextMessage(
     knownPayees,
   });
 
+  // If the user replied with an exact payee name from their ledger (e.g. "Sunita Devi" after disambiguation)
+  const exactLedgerMatch = knownPayees.find(
+    (p) => p.toLowerCase() === trimmed.toLowerCase()
+  );
+  if (exactLedgerMatch && (parsed.intent === 'unknown' || parsed.intent === 'check_payment')) {
+    parsed = {
+      ...parsed,
+      intent: 'check_payment',
+      payee: exactLedgerMatch,
+      isOpenEndedPayee: false,
+      isFollowUp: false,
+    };
+  }
+
   // Guard: greetings & pairing commands must work deterministically
   const ruleCheck = parseWithRules(trimmed);
   if (ruleCheck.intent === 'greeting' || ruleCheck.intent === 'pair_device') {

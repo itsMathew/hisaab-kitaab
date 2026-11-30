@@ -80,12 +80,18 @@ export function detectLanguageSwitch(text: string): Language | null {
 }
 
 export function normalizePayeeAlias(payee: string): string {
+  const trimmed = payee.trim();
+  // Preserve multi-word full names (e.g. "Sunita Devi", "Fresh Mart Groceries", "Rahul Sharma")
+  // while still normalizing single-word / non-English / bill aliases.
+  if (/\s+/.test(trimmed) && !/\b(bill|बिल्ल|बिल|ബിൽ|shop|दवाई|किराना)\b/i.test(trimmed)) {
+    return trimmed;
+  }
   for (const alias of KNOWN_PAYEE_ALIASES) {
-    if (alias.pattern.test(payee)) {
+    if (alias.pattern.test(trimmed)) {
       return alias.canonical;
     }
   }
-  return payee.trim();
+  return trimmed;
 }
 
 export function hasOpenEndedPayeePhrase(text: string): boolean {

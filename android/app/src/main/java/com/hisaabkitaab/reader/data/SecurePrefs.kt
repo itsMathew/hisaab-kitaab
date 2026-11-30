@@ -25,8 +25,12 @@ class SecurePrefs(context: Context) {
     }
 
     var serverUrl: String
-        get() = prefs.getString(KEY_SERVER_URL, BuildConfig.BACKEND_URL).orEmpty()
-            .ifBlank { BuildConfig.BACKEND_URL }
+        get() = if (!BuildConfig.DEBUG) {
+            BuildConfig.BACKEND_URL
+        } else {
+            prefs.getString(KEY_SERVER_URL, BuildConfig.BACKEND_URL).orEmpty()
+                .ifBlank { BuildConfig.BACKEND_URL }
+        }
         set(value) = prefs.edit().putString(KEY_SERVER_URL, value.trim()).apply()
 
     var pairingCode: String
