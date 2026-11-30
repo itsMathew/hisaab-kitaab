@@ -84,6 +84,14 @@ export function createTables(db: SqliteDb): void {
       ON users(pairing_code)
       WHERE pairing_code IS NOT NULL AND pairing_code != '';
   `);
+
+  // Ensure the built-in web simulator / demo user always has HK-DEMO01
+  db.prepare(
+    `INSERT INTO users (user_id, preferred_language, stt_failures, pairing_code, updated_at)
+     VALUES ('simulator-user', 'hi', 0, 'HK-DEMO01', ?)
+     ON CONFLICT(user_id) DO UPDATE SET
+       pairing_code = COALESCE(users.pairing_code, 'HK-DEMO01')`
+  ).run(new Date().toISOString());
 }
 
 export function seedPaymentsIfEmpty(db: SqliteDb): void {

@@ -2,11 +2,15 @@ import crypto from 'node:crypto';
 import { Express, Request, Response } from 'express';
 import { config, getServiceStatuses } from '../config';
 import {
+  deletePaymentById,
   findUserByPairingCode,
+  generateUserPairingCode,
   getDb,
   insertPayment,
   listPayments,
   PaymentMethod,
+  setUserLanguage,
+  updatePaymentById,
 } from '../db';
 import { isSupportedLanguage, Language, SUPPORTED_LANGUAGES } from '../i18n/types';
 import { parseBankSms } from '../nlu/smsParser';
@@ -431,9 +435,11 @@ function renderHomePage(): string {
       try {
         const res = await fetch('/api/simulate', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': 'Bearer HK-DEMO01'
+          },
           body: JSON.stringify({
-            userId: 'simulator-user',
             text,
             language: langSelect.value,
             speak: shouldSpeak
@@ -473,9 +479,11 @@ function renderHomePage(): string {
 
         const res = await fetch('/api/simulate-audio', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': 'Bearer HK-DEMO01'
+          },
           body: JSON.stringify({
-            userId: 'simulator-user',
             audioBase64,
             mimeType: blob.type || 'audio/ogg',
             filename,
@@ -556,24 +564,75 @@ function renderHomePage(): string {
 </html>`;
 }
 
+function extractBearerToken(req: Request): string {
+  const authHeader = req.header('authorization') ?? '';
+  return authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+}
+
+function requirePairingAuth(req: Request, res: Response): string | null {
+  const token = extractBearerToken(req);
+  const userId = token ? findUserByPairingCode(getDb(), token) : null;
+  if (!userId) {
+    res.status(401).json({ error: 'Unauthorized' });
+    return null;
+  }
+  return userId;
+}
+
+function mapPaymentSource(source: string): 'sms' | 'whatsapp' | 'app' {
+  if (source === 'sms') return 'sms';
+  if (source === 'voice' || source === 'whatsapp') return 'whatsapp';
+  return 'app';
+}
+
 export function registerWebRoutes(app: Express): void {
   app.get('/', (_req: Request, res: Response) => {
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
     res.send(renderHomePage());
   });
 
+  app.post('/api/pair/validate', (req: Request, res: Response) => {
+    const body = req.body as { code?: unknown };
+    const rawCode =
+      typeof body?.code === 'string' && body.code.trim()
+        ? body.code.trim()
+        : extractBearerToken(req);
+    const userId = rawCode ? findUserByPairingCode(getDb(), rawCode) : null;
+    if (!userId) {
+      res.status(401).json({ error: 'Invalid pairing code' });
+      return;
+    }
+    res.json({ ok: true, userId });
+  });
+
+  app.post('/api/pair/quick', (req: Request, res: Response) => {
+    const body = req.body as { language?: unknown; demo?: unknown };
+    const db = getDb();
+    const rawLang = typeof body?.language === 'string' ? body.language : 'hi';
+    const lang: Language = isSupportedLanguage(rawLang) ? rawLang : 'hi';
+
+    if (body?.demo === true) {
+      setUserLanguage(db, 'simulator-user', lang);
+      res.json({ ok: true, code: 'HK-DEMO01', userId: 'simulator-user' });
+      return;
+    }
+
+    const userId = `app-${crypto.randomBytes(6).toString('hex')}`;
+    setUserLanguage(db, userId, lang);
+    const code = generateUserPairingCode(db, userId);
+    res.json({ ok: true, code, userId });
+  });
+
   app.post('/api/simulate', async (req: Request, res: Response) => {
+    const userId = requirePairingAuth(req, res);
+    if (!userId) return;
+
     const body = req.body as {
-      userId?: unknown;
       text?: unknown;
       language?: unknown;
       speak?: unknown;
     };
     const text = typeof body?.text === 'string' ? body.text : '';
-    const userId =
-      typeof body?.userId === 'string' && body.userId.trim()
-        ? body.userId.trim()
-        : 'simulator-user';
     const rawLang = typeof body?.language === 'string' ? body.language : 'hi';
     const preferredLanguage: Language = isSupportedLanguage(rawLang) ? rawLang : 'hi';
 
@@ -603,8 +662,10 @@ export function registerWebRoutes(app: Express): void {
   });
 
   app.post('/api/simulate-audio', async (req: Request, res: Response) => {
+    const userId = requirePairingAuth(req, res);
+    if (!userId) return;
+
     const body = req.body as {
-      userId?: unknown;
       audioBase64?: unknown;
       mimeType?: unknown;
       filename?: unknown;
@@ -618,10 +679,6 @@ export function registerWebRoutes(app: Express): void {
       return;
     }
 
-    const userId =
-      typeof body?.userId === 'string' && body.userId.trim()
-        ? body.userId.trim()
-        : 'simulator-user';
     const mimeType =
       typeof body?.mimeType === 'string' && body.mimeType.trim()
         ? body.mimeType.trim()
@@ -666,6 +723,9 @@ export function registerWebRoutes(app: Express): void {
   });
 
   app.post('/api/tts', async (req: Request, res: Response) => {
+    const userId = requirePairingAuth(req, res);
+    if (!userId) return;
+
     if (!defaultSarvamTts.isConfigured()) {
       res.status(503).json({ error: 'SARVAM_API_KEY is not configured' });
       return;
@@ -690,12 +750,76 @@ export function registerWebRoutes(app: Express): void {
   });
 
   app.get('/api/payments', (req: Request, res: Response) => {
-    const userId =
-      typeof req.query.userId === 'string' && req.query.userId.trim()
-        ? req.query.userId.trim()
+    const userId = requirePairingAuth(req, res);
+    if (!userId) return;
+
+    const from =
+      typeof req.query.from === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(req.query.from.trim())
+        ? req.query.from.trim()
         : undefined;
-    const payments = listPayments(getDb(), 200, userId);
+    const to =
+      typeof req.query.to === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(req.query.to.trim())
+        ? req.query.to.trim()
+        : undefined;
+
+    const payments = listPayments(getDb(), 200, userId, from, to).map((p) => ({
+      ...p,
+      source: mapPaymentSource(p.source),
+    }));
     res.json({ count: payments.length, payments });
+  });
+
+  app.patch('/api/payments/:id', (req: Request, res: Response) => {
+    const userId = requirePairingAuth(req, res);
+    if (!userId) return;
+
+    const paymentId = Number(req.params.id);
+    if (!Number.isInteger(paymentId) || paymentId <= 0) {
+      res.status(400).json({ error: 'Invalid payment id' });
+      return;
+    }
+
+    const body = req.body as { amount?: unknown; payee?: unknown; date?: unknown };
+    const updates: { amount?: number; payee?: string; date?: string } = {};
+    if (typeof body?.amount === 'number' && Number.isFinite(body.amount) && body.amount > 0) {
+      updates.amount = body.amount;
+    }
+    if (typeof body?.payee === 'string' && body.payee.trim()) {
+      updates.payee = body.payee.trim();
+    }
+    if (typeof body?.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.date.trim())) {
+      updates.date = body.date.trim();
+    }
+
+    const updated = updatePaymentById(getDb(), userId, paymentId, updates);
+    if (!updated) {
+      res.status(404).json({ error: 'Payment not found' });
+      return;
+    }
+    res.json({
+      payment: {
+        ...updated,
+        source: mapPaymentSource(updated.source),
+      },
+    });
+  });
+
+  app.delete('/api/payments/:id', (req: Request, res: Response) => {
+    const userId = requirePairingAuth(req, res);
+    if (!userId) return;
+
+    const paymentId = Number(req.params.id);
+    if (!Number.isInteger(paymentId) || paymentId <= 0) {
+      res.status(400).json({ error: 'Invalid payment id' });
+      return;
+    }
+
+    const deleted = deletePaymentById(getDb(), userId, paymentId);
+    if (!deleted) {
+      res.status(404).json({ error: 'Payment not found' });
+      return;
+    }
+    res.json({ ok: true, id: paymentId });
   });
 
   app.post('/api/sms', (req: Request, res: Response) => {

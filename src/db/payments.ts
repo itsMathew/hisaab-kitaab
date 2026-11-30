@@ -73,11 +73,68 @@ function buildFilterWhere(filter: PaymentFilter): { sql: string; params: unknown
 export function listPayments(
   db: SqliteDb,
   limit = 100,
-  userId = DEFAULT_USER_ID
+  userId = DEFAULT_USER_ID,
+  dateFrom?: string,
+  dateTo?: string
 ): PaymentRow[] {
+  const clauses: string[] = ['user_id = ?'];
+  const params: unknown[] = [userId];
+  if (dateFrom) {
+    clauses.push('date >= ?');
+    params.push(dateFrom);
+  }
+  if (dateTo) {
+    clauses.push('date <= ?');
+    params.push(dateTo);
+  }
+  params.push(limit);
   return db
-    .prepare('SELECT * FROM payments WHERE user_id = ? ORDER BY date DESC, id DESC LIMIT ?')
-    .all(userId, limit) as PaymentRow[];
+    .prepare(`SELECT * FROM payments WHERE ${clauses.join(' AND ')} ORDER BY date DESC, id DESC LIMIT ?`)
+    .all(...params) as PaymentRow[];
+}
+
+export function getPaymentById(
+  db: SqliteDb,
+  userId: string,
+  paymentId: number
+): PaymentRow | null {
+  const row = db
+    .prepare('SELECT * FROM payments WHERE id = ? AND user_id = ? LIMIT 1')
+    .get(paymentId, userId) as PaymentRow | undefined;
+  return row ?? null;
+}
+
+export function updatePaymentById(
+  db: SqliteDb,
+  userId: string,
+  paymentId: number,
+  updates: { amount?: number; payee?: string; date?: string }
+): PaymentRow | null {
+  const existing = getPaymentById(db, userId, paymentId);
+  if (!existing) return null;
+
+  const nextAmount =
+    typeof updates.amount === 'number' && Number.isFinite(updates.amount) && updates.amount > 0
+      ? Math.round(updates.amount)
+      : existing.amount;
+  const nextPayee =
+    typeof updates.payee === 'string' && updates.payee.trim()
+      ? updates.payee.trim()
+      : existing.payee;
+  const nextDate =
+    typeof updates.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(updates.date.trim())
+      ? updates.date.trim()
+      : existing.date;
+
+  db.prepare('UPDATE payments SET amount = ?, payee = ?, date = ? WHERE id = ? AND user_id = ?').run(
+    nextAmount,
+    nextPayee,
+    nextDate,
+    paymentId,
+    userId
+  );
+
+  return getPaymentById(db, userId, paymentId);
 }
 
 export function listDistinctPayees(

@@ -46,12 +46,39 @@ export interface IncomingAudioRequest {
   db?: SqliteDb;
 }
 
+export interface PendingSummary {
+  type: 'log' | 'edit' | 'delete';
+  summary: string;
+}
+
 export interface BotReply {
   reply: string;
   language: Language;
   transcript?: string;
   sttProvider?: SttProviderName;
   detectedLanguage?: Language;
+  pending?: PendingSummary | null;
+}
+
+function getPendingSummary(db: SqliteDb, userId: string): PendingSummary | null {
+  const action = getPendingAction(db, userId);
+  if (action) {
+    return {
+      type: action.action_type,
+      summary:
+        action.action_type === 'edit'
+          ? `${action.payee}: ₹${action.old_amount} → ₹${action.new_amount ?? action.old_amount}`
+          : `Delete ₹${action.old_amount} to ${action.payee}`,
+    };
+  }
+  const cash = getPendingCash(db, userId);
+  if (cash) {
+    return {
+      type: 'log',
+      summary: `₹${cash.amount} to ${cash.payee} (${cash.date})`,
+    };
+  }
+  return null;
 }
 
 const VOICE_NOT_CONFIGURED_REPLIES: Record<Language, string> = {
@@ -100,6 +127,17 @@ export async function handleIncomingTextMessage(
   input: IncomingTextRequest
 ): Promise<BotReply> {
   const db = input.db ?? getDb();
+  const result = await processIncomingTextMessage(input, db);
+  return {
+    ...result,
+    pending: getPendingSummary(db, input.userId),
+  };
+}
+
+async function processIncomingTextMessage(
+  input: IncomingTextRequest,
+  db: SqliteDb
+): Promise<BotReply> {
   const userState = getUserState(db, input.userId);
   const trimmed = input.text.trim();
 
@@ -118,6 +156,20 @@ export async function handleIncomingTextMessage(
     lastDateTo: userState.last_date_to,
     knownPayees,
   });
+
+  // If the user replied with an exact payee name from their ledger (e.g. "Sunita Devi" after disambiguation)
+  const exactLedgerMatch = knownPayees.find(
+    (p) => p.toLowerCase() === trimmed.toLowerCase()
+  );
+  if (exactLedgerMatch && (parsed.intent === 'unknown' || parsed.intent === 'check_payment')) {
+    parsed = {
+      ...parsed,
+      intent: 'check_payment',
+      payee: exactLedgerMatch,
+      isOpenEndedPayee: false,
+      isFollowUp: false,
+    };
+  }
 
   // Guard: greetings & pairing commands must work deterministically
   const ruleCheck = parseWithRules(trimmed);
