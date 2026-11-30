@@ -490,7 +490,7 @@ export function renderDemoPage(): string {
           <div class="wa-avatar">HK</div>
           <div>
             <div class="wa-name">Hisaab Kitaab</div>
-            <div class="wa-sub">${sttConfigured ? `Voice ready (${escapeHtml(activeStt)})` : 'Text mode'}</div>
+            <div class="wa-sub">${sttConfigured ? `Voice ready (${escapeHtml(activeStt)})` : 'Voice key not set · Text mode'}</div>
           </div>
         </div>
         <div class="wa-settings">
@@ -530,7 +530,7 @@ export function renderDemoPage(): string {
             <input id="audioFileInput" type="file" accept="audio/*" style="display:none;" />
             <span>Upload Audio</span>
           </label>
-          <span id="voiceStatus" class="voice-status">${sttConfigured ? 'Ready for voice or text' : 'Voice STT key not set (text works)'}</span>
+          <span id="voiceStatus" class="voice-status">${sttConfigured ? 'Ready for voice or text' : 'Key not set (text works)'}</span>
         </div>
 
         <div class="chips">
@@ -589,6 +589,7 @@ export function renderDemoPage(): string {
     const ledgerCount = document.getElementById('ledgerCount');
     const drawerCount = document.getElementById('drawerCount');
 
+    const STT_CONFIGURED = ${sttConfigured ? 'true' : 'false'};
     const BCP47_MAP = { hi: 'hi-IN', en: 'en-IN', mr: 'mr-IN', ml: 'ml-IN' };
     let mediaRecorder = null;
     let recordedChunks = [];
@@ -822,11 +823,22 @@ export function renderDemoPage(): string {
       } catch (err) {
         appendMessage('Error sending voice note.', 'bot');
       } finally {
-        if (voiceStatus) voiceStatus.textContent = 'Ready for voice or text';
+        if (voiceStatus) {
+          voiceStatus.textContent = STT_CONFIGURED ? 'Ready for voice or text' : 'Key not set (text works)';
+        }
       }
     }
 
+    function showVoiceKeyNotSet() {
+      if (voiceStatus) voiceStatus.textContent = 'Key not set (SARVAM_API_KEY)';
+      appendMessage('Voice key not set (SARVAM_API_KEY). Please type a message instead.', 'bot');
+    }
+
     async function toggleVoiceRecording() {
+      if (!STT_CONFIGURED) {
+        showVoiceKeyNotSet();
+        return;
+      }
       if (mediaRecorder && mediaRecorder.state === 'recording') {
         mediaRecorder.stop();
         syncActionButton();
@@ -863,10 +875,13 @@ export function renderDemoPage(): string {
     if (audioFileInput) {
       audioFileInput.addEventListener('change', (e) => {
         const file = e.target.files && e.target.files[0];
-        if (file) {
-          sendAudioBlob(file, file.name);
-          audioFileInput.value = '';
+        if (!file) return;
+        audioFileInput.value = '';
+        if (!STT_CONFIGURED) {
+          showVoiceKeyNotSet();
+          return;
         }
+        sendAudioBlob(file, file.name);
       });
     }
 
