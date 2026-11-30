@@ -49,7 +49,7 @@ function readTtsMode(): TtsModeOption {
 
 // Single source of truth for the WhatsApp bot's public phone number (digits only, with country code).
 // Override at runtime via the WHATSAPP_BOT_NUMBER environment variable.
-export const DEFAULT_WHATSAPP_BOT_NUMBER = '15556369399';
+export const DEFAULT_WHATSAPP_BOT_NUMBER = '15558745298';
 
 function normalizePhoneDigits(raw: string): string {
   return raw.replace(/\D/g, '');
