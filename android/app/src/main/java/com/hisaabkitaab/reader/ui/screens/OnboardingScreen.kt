@@ -52,6 +52,7 @@ import com.hisaabkitaab.reader.net.HisaabApiClient
 import com.hisaabkitaab.reader.sms.InboxScanner
 import com.hisaabkitaab.reader.ui.theme.HisaabColors
 import com.hisaabkitaab.reader.ui.theme.HisaabDimens
+import com.hisaabkitaab.reader.work.UploadWorker
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -376,6 +377,10 @@ fun OnboardingScreen(
                                 prefs.serverUrl = serverUrl
                                 prefs.pairingCode = code
                                 prefs.whatsappNumber = userId
+                                scope.launch(Dispatchers.IO) {
+                                    val uploaded = UploadWorker.uploadAllPending(context)
+                                    if (!uploaded) UploadWorker.enqueue(context)
+                                }
                                 goToStep(6)
                             }.onFailure { err ->
                                 pairingError = err.message ?: context.getString(R.string.err_request_failed)
@@ -405,8 +410,27 @@ fun OnboardingScreen(
                 if (showWhatsappCode) {
                     TextButton(
                         onClick = {
-                            val url = "https://wa.me/${BuildConfig.BOT_WHATSAPP_NUMBER}?text=pair"
-                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                            val waUri = Uri.parse(
+                                "whatsapp://send?phone=${BuildConfig.BOT_WHATSAPP_NUMBER}&text=pair"
+                            )
+                            val webUri = Uri.parse(
+                                "https://wa.me/${BuildConfig.BOT_WHATSAPP_NUMBER}?text=pair"
+                            )
+                            try {
+                                context.startActivity(
+                                    Intent(Intent.ACTION_VIEW, waUri)
+                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                )
+                            } catch (_: Exception) {
+                                try {
+                                    context.startActivity(
+                                        Intent(Intent.ACTION_VIEW, webUri)
+                                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    )
+                                } catch (_: Exception) {
+                                    pairingError = "Could not open WhatsApp. Message +${BuildConfig.BOT_WHATSAPP_NUMBER} with \"pair\"."
+                                }
+                            }
                         }
                     ) {
                         Text(
@@ -444,6 +468,10 @@ fun OnboardingScreen(
                                     prefs.serverUrl = serverUrl
                                     prefs.pairingCode = code
                                     prefs.whatsappNumber = userId
+                                    scope.launch(Dispatchers.IO) {
+                                        val uploaded = UploadWorker.uploadAllPending(context)
+                                        if (!uploaded) UploadWorker.enqueue(context)
+                                    }
                                     goToStep(6)
                                 }.onFailure { err ->
                                     pairingError = err.message ?: context.getString(R.string.onb_wa_code_error)
