@@ -18,3 +18,9 @@ android/.idea/
 *.aab
 *.keystore
 *.jks
+
+# Hyperframes skills
+.agents/skills/hyperframes/
+.agents/skills/hyperframes-cli/
+.agents/skills/hyperframes-registry/
+.agents/skills/remotion-to-hyperframes/
