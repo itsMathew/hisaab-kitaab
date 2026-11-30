@@ -22,7 +22,6 @@ function formatDisplayPhone(digits: string): string {
 
 export function renderLandingPage(botNumber = config.whatsappBotNumber): string {
   const cleanNumber = botNumber.replace(/\D/g, '');
-  const waUrl = `https://wa.me/${cleanNumber}?text=${encodeURIComponent('Hi')}`;
   const displayPhone = formatDisplayPhone(cleanNumber);
 
   return `<!DOCTYPE html>
@@ -496,6 +495,36 @@ export function renderLandingPage(botNumber = config.whatsappBotNumber): string 
     @media (prefers-reduced-motion: reduce) {
       html { scroll-behavior: auto; }
     }
+
+    dialog.wa-modal {
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      padding: 24px;
+      max-width: 420px;
+      width: calc(100% - 32px);
+      background: var(--surface);
+      color: var(--ink);
+      box-shadow: 0 20px 50px rgba(17, 28, 24, 0.18);
+    }
+    dialog.wa-modal::backdrop {
+      background: rgba(17, 28, 24, 0.45);
+    }
+    dialog.wa-modal h3 {
+      margin: 0 0 10px;
+      font-family: 'Plus Jakarta Sans', system-ui, sans-serif;
+      font-size: 1.2rem;
+    }
+    dialog.wa-modal p {
+      margin: 0 0 18px;
+      color: var(--muted);
+      font-size: 0.96rem;
+    }
+    .modal-actions {
+      display: flex;
+      gap: 10px;
+      justify-content: flex-end;
+      flex-wrap: wrap;
+    }
   </style>
 </head>
 <body>
@@ -507,7 +536,7 @@ export function renderLandingPage(botNumber = config.whatsappBotNumber): string 
       </a>
       <nav class="nav-links" aria-label="Primary">
         <a class="nav-link" href="/demo">Web Demo</a>
-        <a class="nav-link" href="${escapeHtml(waUrl)}" target="_blank" rel="noopener">WhatsApp Bot</a>
+        <button type="button" class="nav-link" data-wa-notice style="background:none;border:none;cursor:pointer;font:inherit;">WhatsApp Bot</button>
         <a class="nav-link" href="/download/hisaab-kitaab.apk">Download APK</a>
         <a class="nav-cta" href="/demo">Open web demo</a>
       </nav>
@@ -522,7 +551,7 @@ export function renderLandingPage(botNumber = config.whatsappBotNumber): string 
           Hisaab Kitaab reads your bank and UPI alerts automatically, logs cash expenses by voice, and answers spending questions in Hindi, Marathi, Malayalam, or English.
         </p>
         <div class="hero-actions">
-          <a class="btn btn-primary" href="${escapeHtml(waUrl)}" target="_blank" rel="noopener">Message on WhatsApp</a>
+          <button type="button" class="btn btn-primary" data-wa-notice style="cursor:pointer;">Message on WhatsApp</button>
           <a class="btn btn-secondary" href="/demo">Open web demo</a>
           <a class="btn btn-secondary" href="/download/hisaab-kitaab.apk">Download Android APK</a>
         </div>
@@ -599,7 +628,7 @@ export function renderLandingPage(botNumber = config.whatsappBotNumber): string 
             </p>
             <p class="dest-meta">Bot number: ${escapeHtml(displayPhone)}</p>
           </div>
-          <a class="btn btn-primary" href="${escapeHtml(waUrl)}" target="_blank" rel="noopener">Message on WhatsApp</a>
+          <button type="button" class="btn btn-primary" data-wa-notice style="cursor:pointer;">Message on WhatsApp</button>
         </article>
 
         <article class="dest-card">
@@ -652,12 +681,45 @@ export function renderLandingPage(botNumber = config.whatsappBotNumber): string 
       <span>Hisaab Kitaab</span>
       <div class="footer-links">
         <a href="/demo">Web Demo</a>
-        <a href="${escapeHtml(waUrl)}" target="_blank" rel="noopener">WhatsApp Bot</a>
+        <button type="button" data-wa-notice style="background:none;border:none;padding:0;color:var(--muted);font:inherit;cursor:pointer;">WhatsApp Bot</button>
         <a href="/download/hisaab-kitaab.apk">Download APK</a>
         <a href="/api/config">Bot Config API</a>
       </div>
     </div>
   </footer>
+
+  <dialog id="waNoticeModal" class="wa-modal" aria-labelledby="waNoticeTitle">
+    <h3 id="waNoticeTitle">WhatsApp is for approved testers only</h3>
+    <p>
+      The WhatsApp bot can only be used by pre-approved testers in Meta's sandbox, so you can't test it directly on WhatsApp. Please try the Web Demo instead.
+    </p>
+    <div class="modal-actions">
+      <button type="button" id="closeWaNotice" class="btn btn-secondary" style="cursor:pointer;">Close</button>
+      <a class="btn btn-primary" href="/demo">Open web demo</a>
+    </div>
+  </dialog>
+
+  <script>
+    (function () {
+      const modal = document.getElementById('waNoticeModal');
+      const closeBtn = document.getElementById('closeWaNotice');
+      document.querySelectorAll('[data-wa-notice]').forEach(function (el) {
+        el.addEventListener('click', function () {
+          if (modal && typeof modal.showModal === 'function') {
+            modal.showModal();
+          } else {
+            alert("WhatsApp can only be used by approved testers, so you can't test it directly. Please use the Web Demo instead.");
+          }
+        });
+      });
+      if (closeBtn && modal) {
+        closeBtn.addEventListener('click', function () { modal.close(); });
+        modal.addEventListener('click', function (e) {
+          if (e.target === modal) modal.close();
+        });
+      }
+    })();
+  </script>
 </body>
 </html>`;
 }

@@ -374,6 +374,19 @@ fun OnboardingScreen(
                     style = MaterialTheme.typography.bodyLarge
                 )
 
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = HisaabColors.Surface),
+                    border = BorderStroke(1.dp, HisaabColors.Border),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "Note: WhatsApp can only be used by approved testers in Meta's sandbox, so you can't test it directly unless your number is approved. Tap \"Skip for now\" to use the app.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = HisaabColors.TextSecondary,
+                        modifier = Modifier.padding(14.dp)
+                    )
+                }
+
                 Button(
                     onClick = { showWhatsappCode = !showWhatsappCode },
                     modifier = Modifier

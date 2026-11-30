@@ -41,8 +41,6 @@ export function renderDemoPage(): string {
     (l) => `<option value="${l.code}">${escapeHtml(l.label)}</option>`
   ).join('');
 
-  const waUrl = `https://wa.me/${config.whatsappBotNumber}?text=${encodeURIComponent('Hi')}`;
-
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -477,7 +475,7 @@ export function renderDemoPage(): string {
   <header class="topbar">
     <div class="topbar-left">
       <a class="topbar-link" href="/">← Home</a>
-      <a class="topbar-link" href="${escapeHtml(waUrl)}" target="_blank" rel="noopener">WhatsApp Bot</a>
+      <button type="button" id="waNoticeBtn" class="topbar-link" style="background:none;border:none;padding:0;cursor:pointer;font:inherit;">WhatsApp Bot</button>
       <a class="topbar-link" href="/download/hisaab-kitaab.apk">Download APK</a>
     </div>
     <button id="viewLedgerBtn" type="button" class="ledger-toggle" aria-expanded="false" aria-controls="ledgerDrawer">
@@ -884,6 +882,13 @@ export function renderDemoPage(): string {
         sendMessage(btn.getAttribute('data-text') || '');
       });
     });
+
+    const waNoticeBtn = document.getElementById('waNoticeBtn');
+    if (waNoticeBtn) {
+      waNoticeBtn.addEventListener('click', () => {
+        alert("WhatsApp can only be used by approved testers, so you can't test it directly. Please use this Web Demo instead.");
+      });
+    }
   </script>
 </body>
 </html>`;

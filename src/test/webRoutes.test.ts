@@ -18,12 +18,13 @@ test('landing page, web demo, /api/config, and APK download routes work', async 
     const port = (server.address() as AddressInfo).port;
     const base = `http://127.0.0.1:${port}`;
 
-    // 1. GET / serves landing page linking to /demo, WhatsApp bot, and APK download
+    // 1. GET / serves landing page linking to /demo, approved-tester WhatsApp notice, and APK download
     const homeRes = await fetch(`${base}/`);
     assert.equal(homeRes.status, 200);
     const homeHtml = await homeRes.text();
     assert.match(homeHtml, /href="\/demo"/);
-    assert.match(homeHtml, new RegExp(`https://wa\\.me/${config.whatsappBotNumber}`));
+    assert.match(homeHtml, /approved testers/i);
+    assert.doesNotMatch(homeHtml, /https:\/\/wa\.me\//);
     assert.match(homeHtml, /href="\/download\/hisaab-kitaab\.apk"/);
 
     // 2. GET /demo serves the WhatsApp-style demo + slide-in ledger (no Chat Simulator heading, no JSON link)

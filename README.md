@@ -11,9 +11,9 @@ Voice-first WhatsApp personal accountant for elderly users. Reads Indian bank/UP
 
 | Route | Description |
 | :--- | :--- |
-| `GET /` | Landing page linking to the **Web Demo**, **WhatsApp Bot**, and **Android APK** |
+| `GET /` | Landing page leading to the **Web Demo**, **WhatsApp Bot** (approved-testers notice), and **Android APK** |
 | `GET /demo` | WhatsApp-style web simulator (text, mic recording, audio upload) with a slide-in **Payment Ledger** |
-| `GET /download/hisaab-kitaab.apk` | Downloads the Android companion APK (`APK_PATH` or `android/app/release/app-release.apk`) |
+| `GET /download/hisaab-kitaab.apk` | Downloads/redirects to the Android companion APK (`APK_DOWNLOAD_URL`, `APK_PATH`, `public/hisaab-kitaab.apk`, or `android/app/release/app-release.apk`) |
 | `GET /pair?code=HK-XXXXXX` | Redirect page that opens the Android app via `hisaab://pair?code=...` |
 | `GET /api/config` | Returns public client config (`{ "whatsappBotNumber": "..." }`) used by the Android app |
 | `GET / POST /webhook` | Meta WhatsApp Cloud API webhook (marks incoming messages read with typing indicators) |
@@ -57,7 +57,8 @@ Copy `.env.example` to `.env` and fill in the values you need:
 - `PORT` — HTTP port (default: `3000`)
 - `DB_PATH` — SQLite file path (default: `./data/hisaab.db`)
 - `PUBLIC_URL` — Public HTTPS base URL (used for WhatsApp pairing links; falls back to `RAILWAY_PUBLIC_DOMAIN` if deployed on Railway)
-- `APK_PATH` — Path to the Android APK served at `/download/hisaab-kitaab.apk` (default: `android/app/release/app-release.apk`)
+- `APK_DOWNLOAD_URL` — Optional external URL (e.g. a GitHub Release asset) that `/download/hisaab-kitaab.apk` redirects to
+- `APK_PATH` — Optional local path to the Android APK served at `/download/hisaab-kitaab.apk` (otherwise checks `public/hisaab-kitaab.apk`, then `android/app/release/app-release.apk`)
 
 ### WhatsApp Bot Number (Single Source of Truth)
 - `WHATSAPP_BOT_NUMBER` — The bot's public phone number (digits only, with country code, e.g. `15558745298`).
@@ -107,8 +108,9 @@ The Android app (`android/`) reads bank and UPI debit SMS locally and syncs them
 1. Open the `android/` directory in **Android Studio** and let Gradle sync.
 2. Check `android/app/build.gradle.kts` if you want to customize the default `BACKEND_URL`:
    - `release`: `https://hisaab-kitaab-production-192da128.up.railway.app`
-   - `debug`: `http://10.0.2.2:4000` (Android emulator localhost; also editable on the WhatsApp pairing screen in debug builds)
-3. Build and run on a device/emulator, or generate the release APK (`Build -> Generate Signed Bundle / APK`) at `android/app/release/app-release.apk` so it can be downloaded from `/download/hisaab-kitaab.apk`.
+   - `debug`: `http://10.0.2.2:3000` (Android emulator localhost; also editable on the WhatsApp pairing screen in debug builds)
+3. Build and run on a device/emulator, or generate the release APK (`Build -> Generate Signed Bundle / APK`) at `android/app/release/app-release.apk`.
+   - Because `android/app/release/` is gitignored, either copy the built APK to `public/hisaab-kitaab.apk` (which is tracked by git) or upload it to GitHub Releases and set `APK_DOWNLOAD_URL` so `/download/hisaab-kitaab.apk` works in production.
 
 ### How Pairing Works
 - During onboarding, the app fetches the live WhatsApp bot number from `GET /api/config` (falling back to `BuildConfig.BOT_WHATSAPP_NUMBER` if offline).

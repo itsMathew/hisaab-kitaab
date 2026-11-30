@@ -15,6 +15,7 @@ android/local.properties
 android/.idea/
 *.iml
 *.apk
+!public/*.apk
 *.aab
 *.keystore
 *.jks
@@ -24,3 +25,5 @@ android/.idea/
 .agents/skills/hyperframes-cli/
 .agents/skills/hyperframes-registry/
 .agents/skills/remotion-to-hyperframes/
+
+*.pdf

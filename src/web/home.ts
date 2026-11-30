@@ -69,10 +69,20 @@ export function registerWebRoutes(app: Express): void {
   });
 
   const serveApk = (_req: Request, res: Response) => {
-    const apkPath = process.env.APK_PATH
-      ? path.resolve(process.env.APK_PATH)
-      : path.resolve(process.cwd(), 'android/app/release/app-release.apk');
-    if (!fs.existsSync(apkPath)) {
+    const externalUrl = process.env.APK_DOWNLOAD_URL?.trim();
+    if (externalUrl) {
+      res.redirect(302, externalUrl);
+      return;
+    }
+
+    const candidates = [
+      process.env.APK_PATH ? path.resolve(process.env.APK_PATH) : '',
+      path.resolve(process.cwd(), 'public/hisaab-kitaab.apk'),
+      path.resolve(process.cwd(), 'android/app/release/app-release.apk'),
+    ].filter(Boolean);
+
+    const apkPath = candidates.find((p) => fs.existsSync(p));
+    if (!apkPath) {
       res.status(404).json({ error: 'APK file not found on server' });
       return;
     }
