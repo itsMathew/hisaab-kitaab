@@ -1,6 +1,6 @@
 import { Language } from '../i18n/types';
 
-export type SttProviderName = 'sarvam' | 'wispr';
+export type SttProviderName = 'sarvam';
 
 export interface TranscribeInput {
   audioBuffer: Buffer;

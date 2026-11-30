@@ -1,25 +1,21 @@
 import { config, SttProviderOption } from '../config';
 import { SarvamSttProvider } from './sarvam';
 import { SttError, SttProvider, SttProviderName, TranscribeInput, TranscribeResult } from './types';
-import { WisprSttProvider } from './wispr';
 
 export interface SttRouterOptions {
   sttProvider?: SttProviderOption;
   sarvamProvider: SttProvider;
-  wisprProvider: SttProvider;
   logger?: Pick<Console, 'warn' | 'error'>;
 }
 
 export class SttRouter {
   private readonly sttProvider: SttProviderOption;
   private readonly sarvamProvider: SttProvider;
-  private readonly wisprProvider: SttProvider;
   private readonly logger: Pick<Console, 'warn' | 'error'>;
 
   constructor(options: SttRouterOptions) {
     this.sttProvider = options.sttProvider ?? '';
     this.sarvamProvider = options.sarvamProvider;
-    this.wisprProvider = options.wisprProvider;
     this.logger = options.logger ?? console;
   }
 
@@ -33,28 +29,7 @@ export class SttRouter {
       return [];
     }
 
-    const sarvamReady = this.sarvamProvider.isConfigured();
-    const wisprReady = this.wisprProvider.isConfigured();
-
-    if (this.sttProvider === 'sarvam') {
-      const chain: SttProvider[] = [];
-      if (sarvamReady) chain.push(this.sarvamProvider);
-      if (wisprReady) chain.push(this.wisprProvider);
-      return chain;
-    }
-
-    if (this.sttProvider === 'wispr') {
-      const chain: SttProvider[] = [];
-      if (wisprReady) chain.push(this.wisprProvider);
-      if (sarvamReady) chain.push(this.sarvamProvider);
-      return chain;
-    }
-
-    // Auto-select: prefer Sarvam when its key is set, else Wispr
-    const chain: SttProvider[] = [];
-    if (sarvamReady) chain.push(this.sarvamProvider);
-    if (wisprReady) chain.push(this.wisprProvider);
-    return chain;
+    return this.sarvamProvider.isConfigured() ? [this.sarvamProvider] : [];
   }
 
   async transcribe(input: TranscribeInput): Promise<TranscribeResult> {
@@ -95,7 +70,6 @@ export function createDefaultSttRouter(): SttRouter {
   return new SttRouter({
     sttProvider: config.sttProvider,
     sarvamProvider: new SarvamSttProvider({ apiKey: config.sarvamApiKey }),
-    wisprProvider: new WisprSttProvider({ apiKey: config.wisprApiKey }),
   });
 }
 

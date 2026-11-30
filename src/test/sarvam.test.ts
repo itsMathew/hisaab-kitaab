@@ -4,7 +4,6 @@ import { createTestDb } from '../db';
 import { SttRouter } from '../stt';
 import { fromSarvamLanguageCode, SarvamSttProvider, toSarvamLanguageCode } from '../stt/sarvam';
 import { SttError } from '../stt/types';
-import { WisprSttProvider } from '../stt/wispr';
 import { handleIncomingAudioMessage } from '../whatsapp/handler';
 
 const SAMPLE_AUDIO = Buffer.from('fake-ogg-opus-audio');
@@ -122,29 +121,33 @@ test('SarvamSttProvider handles timeout via AbortController', async () => {
   );
 });
 
-test('SttRouter prefers Sarvam and falls back to Wispr on Sarvam failure', async () => {
+test('SttRouter uses Sarvam when configured and respects sttProvider=none', async () => {
   const sarvamFetch: typeof fetch = async () =>
-    new Response('Rate limit', { status: 429 });
-  const wisprFetch: typeof fetch = async () =>
-    new Response(JSON.stringify({ transcript: 'Did I pay Rahul 500' }), { status: 200 });
+    new Response(JSON.stringify({ transcript: 'Did I pay Rahul 500', language_code: 'en-IN' }), {
+      status: 200,
+    });
 
   const router = new SttRouter({
     sarvamProvider: new SarvamSttProvider({ apiKey: 's-key', fetchFn: sarvamFetch }),
-    wisprProvider: new WisprSttProvider({ apiKey: 'w-key', fetchFn: wisprFetch }),
     logger: { warn: () => {}, error: () => {} },
   });
 
   assert.equal(router.getActiveProviderName(), 'sarvam');
   const result = await router.transcribe({ audioBuffer: SAMPLE_AUDIO, mimeType: 'audio/ogg' });
-  assert.equal(result.provider, 'wispr');
+  assert.equal(result.provider, 'sarvam');
   assert.equal(result.transcript, 'Did I pay Rahul 500');
+
+  const disabledRouter = new SttRouter({
+    sttProvider: 'none',
+    sarvamProvider: new SarvamSttProvider({ apiKey: 's-key', fetchFn: sarvamFetch }),
+  });
+  assert.equal(disabledRouter.getActiveProviderName(), 'none');
 });
 
 test('handleIncomingAudioMessage returns localized message when no STT provider is set', async () => {
   const db = await createTestDb();
   const router = new SttRouter({
     sarvamProvider: new SarvamSttProvider({ apiKey: '' }),
-    wisprProvider: new WisprSttProvider({ apiKey: '' }),
   });
 
   const resEn = await handleIncomingAudioMessage({

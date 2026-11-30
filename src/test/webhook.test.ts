@@ -4,7 +4,7 @@ import test from 'node:test';
 import { config } from '../config';
 import { closeDb, createTestDb, getDb, initDb, insertPayment } from '../db';
 import { createApp } from '../index';
-import { verifyWebhookSignature } from '../whatsapp/cloudApi';
+import { sendWhatsappTypingIndicator, verifyWebhookSignature } from '../whatsapp/cloudApi';
 import { processWebhookPayload } from '../whatsapp/webhook';
 
 test('verifyWebhookSignature validates HMAC-SHA256 X-Hub-Signature-256', () => {
@@ -94,4 +94,56 @@ test('GET /webhook verifies token and challenge', async () => {
 test('createTestDb still works independently', async () => {
   const db = await createTestDb();
   db.close();
+});
+
+test('sendWhatsappTypingIndicator sends read + typing_indicator payload and webhook triggers it', async () => {
+  let capturedBody: Record<string, unknown> = {};
+  const ok = await sendWhatsappTypingIndicator('wamid.12345', {
+    token: 'test-token',
+    phoneNumberId: '100200300',
+    fetchFn: async (_url, init) => {
+      capturedBody = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+      return new Response(JSON.stringify({ success: true }), { status: 200 });
+    },
+  });
+
+  assert.equal(ok, true);
+  assert.equal(capturedBody.messaging_product, 'whatsapp');
+  assert.equal(capturedBody.status, 'read');
+  assert.equal(capturedBody.message_id, 'wamid.12345');
+  assert.deepEqual(capturedBody.typing_indicator, { type: 'text' });
+
+  await initDb(':memory:');
+  const typedIds: string[] = [];
+  await processWebhookPayload(
+    {
+      entry: [
+        {
+          changes: [
+            {
+              value: {
+                messages: [
+                  {
+                    id: 'wamid.abc',
+                    from: '919876543210',
+                    type: 'text',
+                    text: { body: 'Hi' },
+                  },
+                ],
+              },
+            },
+          ],
+        },
+      ],
+    },
+    {
+      sendTyping: async (id) => {
+        typedIds.push(id);
+        return true;
+      },
+      sendText: async () => true,
+    }
+  );
+  assert.deepEqual(typedIds, ['wamid.abc']);
+  closeDb();
 });

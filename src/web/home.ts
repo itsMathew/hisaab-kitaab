@@ -1,6 +1,10 @@
 import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
 import { Express, Request, Response } from 'express';
-import { config, getServiceStatuses } from '../config';
+import { config } from '../config';
+import { renderDemoPage } from './demo';
+import { renderLandingPage } from './landing';
 import {
   deletePaymentById,
   findUserByPairingCode,
@@ -12,9 +16,8 @@ import {
   setUserLanguage,
   updatePaymentById,
 } from '../db';
-import { isSupportedLanguage, Language, SUPPORTED_LANGUAGES } from '../i18n/types';
+import { isSupportedLanguage, Language } from '../i18n/types';
 import { parseBankSms } from '../nlu/smsParser';
-import { defaultSttRouter } from '../stt';
 import { defaultSarvamTts } from '../tts/sarvam';
 import { handleIncomingAudioMessage, handleIncomingTextMessage } from '../whatsapp/handler';
 
@@ -25,543 +28,6 @@ function escapeHtml(text: string): string {
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;');
-}
-
-function renderHomePage(): string {
-  const statuses = getServiceStatuses();
-  const activeStt = defaultSttRouter.getActiveProviderName();
-  const sttConfigured = activeStt !== 'none';
-  let payments: ReturnType<typeof listPayments> = [];
-  try {
-    payments = listPayments(getDb(), 50);
-  } catch {
-    payments = [];
-  }
-
-  const statusChips = statuses
-    .map((s) => {
-      const badgeClass = s.configured ? 'badge-ok' : 'badge-warn';
-      return `<span class="status-chip" title="${escapeHtml(s.description)}"><strong>${escapeHtml(s.envKey)}:</strong> <span class="badge ${badgeClass}">${escapeHtml(s.statusText)}</span></span>`;
-    })
-    .join('\n');
-
-  const ledgerRows = payments
-    .map((p) => {
-      const amountText = `₹${Math.round(p.amount).toLocaleString('en-IN')}`;
-      return `
-        <tr>
-          <td><small>${escapeHtml(p.date)}</small></td>
-          <td><strong>${escapeHtml(p.payee)}</strong></td>
-          <td><span class="badge badge-neutral">${escapeHtml(p.method.toUpperCase())}</span></td>
-          <td><strong>${escapeHtml(amountText)}</strong></td>
-          <td><small>${escapeHtml(p.source)}</small></td>
-        </tr>
-      `;
-    })
-    .join('\n');
-
-  const languageOptions = SUPPORTED_LANGUAGES.map(
-    (l) => `<option value="${l.code}">${escapeHtml(l.label)}</option>`
-  ).join('');
-
-  const sttOverrideLabel = config.sttProvider ? ` (override: ${config.sttProvider})` : ' (auto)';
-
-  return `<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Hisaab Kitaab — WhatsApp Personal Accountant</title>
-  <style>
-    :root {
-      --bg: #f6f8f6;
-      --card: #ffffff;
-      --border: #dce3dc;
-      --text: #1b241b;
-      --muted: #5a665a;
-      --accent: #0f766e;
-      --accent-hover: #0d5e58;
-      --ok-bg: #dcfce7;
-      --ok-fg: #166534;
-      --warn-bg: #fef3c7;
-      --warn-fg: #92400e;
-      --user-bubble: #d9fdd3;
-      --bot-bubble: #ffffff;
-    }
-    * { box-sizing: border-box; }
-    body {
-      margin: 0;
-      padding: 24px 16px;
-      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
-      background: var(--bg);
-      color: var(--text);
-      line-height: 1.5;
-    }
-    .container {
-      max-width: 1080px;
-      margin: 0 auto;
-      display: grid;
-      gap: 20px;
-    }
-    header {
-      background: var(--card);
-      border: 1px solid var(--border);
-      border-radius: 12px;
-      padding: 18px 22px;
-    }
-    header h1 {
-      margin: 0 0 6px 0;
-      font-size: 1.6rem;
-      color: var(--accent);
-    }
-    header p {
-      margin: 0 0 10px 0;
-      color: var(--muted);
-    }
-    .status-bar {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 8px;
-      align-items: center;
-      padding-top: 10px;
-      border-top: 1px solid var(--border);
-      font-size: 0.82rem;
-    }
-    .status-chip {
-      display: inline-flex;
-      align-items: center;
-      gap: 4px;
-      background: #f9fbf9;
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 3px 8px;
-    }
-    .grid {
-      display: grid;
-      grid-template-columns: 1.05fr 0.95fr;
-      gap: 20px;
-    }
-    @media (max-width: 860px) {
-      .grid { grid-template-columns: 1fr; }
-    }
-    .card {
-      background: var(--card);
-      border: 1px solid var(--border);
-      border-radius: 12px;
-      padding: 20px;
-    }
-    .card h2 {
-      margin: 0 0 12px 0;
-      font-size: 1.15rem;
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-    }
-    .ledger-wrap {
-      max-height: 410px;
-      overflow-y: auto;
-    }
-    table {
-      width: 100%;
-      border-collapse: collapse;
-      font-size: 0.9rem;
-    }
-    th, td {
-      text-align: left;
-      padding: 8px 6px;
-      border-bottom: 1px solid var(--border);
-      vertical-align: middle;
-    }
-    th {
-      position: sticky;
-      top: 0;
-      background: var(--card);
-      font-size: 0.82rem;
-      color: var(--muted);
-      text-transform: uppercase;
-    }
-    small { color: var(--muted); }
-    .badge {
-      display: inline-block;
-      padding: 2px 8px;
-      border-radius: 999px;
-      font-size: 0.76rem;
-      font-weight: 600;
-      white-space: nowrap;
-    }
-    .badge-ok { background: var(--ok-bg); color: var(--ok-fg); }
-    .badge-warn { background: var(--warn-bg); color: var(--warn-fg); }
-    .badge-neutral { background: #eef3ee; color: var(--text); }
-    .sim-controls {
-      display: flex;
-      gap: 10px;
-      align-items: center;
-      margin-bottom: 12px;
-      flex-wrap: wrap;
-    }
-    select, input[type="text"], button {
-      font: inherit;
-      padding: 8px 12px;
-      border-radius: 8px;
-      border: 1px solid var(--border);
-    }
-    button {
-      background: var(--accent);
-      color: #fff;
-      border: none;
-      cursor: pointer;
-      font-weight: 600;
-    }
-    button:hover { background: var(--accent-hover); }
-    button:disabled { opacity: 0.6; cursor: not-allowed; }
-    .btn-secondary {
-      background: #eef3ee;
-      color: var(--text);
-      border: 1px solid var(--border);
-    }
-    .btn-secondary:hover { background: #e1ebe1; }
-    .chat-box {
-      background: #efeae2;
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 12px;
-      height: 300px;
-      overflow-y: auto;
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-      margin-bottom: 12px;
-    }
-    .msg {
-      max-width: 82%;
-      padding: 8px 12px;
-      border-radius: 10px;
-      font-size: 0.95rem;
-      white-space: pre-wrap;
-      box-shadow: 0 1px 1px rgba(0,0,0,0.06);
-    }
-    .msg-user {
-      align-self: flex-end;
-      background: var(--user-bubble);
-    }
-    .msg-bot {
-      align-self: flex-start;
-      background: var(--bot-bubble);
-    }
-    .sim-form {
-      display: flex;
-      gap: 8px;
-    }
-    .sim-form input {
-      flex: 1;
-    }
-    .voice-controls {
-      display: flex;
-      gap: 8px;
-      align-items: center;
-      margin-top: 10px;
-      flex-wrap: wrap;
-      padding: 10px;
-      background: #f9fbf9;
-      border: 1px solid var(--border);
-      border-radius: 8px;
-    }
-    .chips {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 6px;
-      margin-top: 10px;
-    }
-    .chip {
-      background: #eef3ee;
-      color: var(--text);
-      border: 1px solid var(--border);
-      padding: 4px 10px;
-      font-size: 0.82rem;
-      font-weight: 500;
-    }
-    .chip:hover {
-      background: #e1ebe1;
-    }
-  </style>
-</head>
-<body>
-  <div class="container">
-    <header>
-      <h1>Hisaab Kitaab</h1>
-      <p>
-        Voice-first WhatsApp personal accountant for elderly users.
-        Active STT: <span class="badge ${sttConfigured ? 'badge-ok' : 'badge-warn'}">${escapeHtml(activeStt)}</span>
-        <small>${escapeHtml(sttOverrideLabel)}</small>
-      </p>
-      <div class="status-bar">
-        ${statusChips}
-      </div>
-    </header>
-
-    <div class="grid">
-      <section class="card">
-        <h2>
-          <span>Payment Ledger (${payments.length})</span>
-          <small><a href="/api/payments">JSON</a></small>
-        </h2>
-        <div class="ledger-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>Date</th>
-                <th>Payee</th>
-                <th>Method</th>
-                <th>Amount</th>
-                <th>Source</th>
-              </tr>
-            </thead>
-            <tbody>
-              ${ledgerRows}
-            </tbody>
-          </table>
-        </div>
-      </section>
-
-      <section class="card">
-        <h2>Chat Simulator</h2>
-        <div class="sim-controls">
-          <label for="langSelect"><strong>Language:</strong></label>
-          <select id="langSelect">
-            ${languageOptions}
-          </select>
-          <label for="ttsModeSelect" style="margin-left:10px;"><strong>Voice Replies:</strong></label>
-          <select id="ttsModeSelect">
-            <option value="voice_only"${config.ttsMode === 'voice_only' ? ' selected' : ''}>Voice notes only</option>
-            <option value="all"${config.ttsMode === 'all' ? ' selected' : ''}>All responses</option>
-            <option value="none"${config.ttsMode === 'none' ? ' selected' : ''}>None (text only)</option>
-          </select>
-        </div>
-
-        <div id="chatBox" class="chat-box">
-          <div class="msg msg-bot">Namaste! Ask me about your payments or log a cash expense.</div>
-        </div>
-
-        <form id="simForm" class="sim-form">
-          <input id="msgInput" type="text" placeholder="Type a message (e.g. Did I pay Rahul 500?)" autocomplete="off" required />
-          <button id="sendBtn" type="submit">Send</button>
-        </form>
-
-        <div class="voice-controls">
-          <strong style="font-size:0.88rem;">Voice Note Test:</strong>
-          ${
-            sttConfigured
-              ? `<button id="recordBtn" type="button" class="btn-secondary">Record Voice</button>
-                 <label style="font-size:0.85rem;cursor:pointer;">
-                   <input id="audioFileInput" type="file" accept="audio/*" style="display:none;" />
-                   <span class="badge badge-ok" style="padding:6px 10px;">Upload Audio</span>
-                 </label>
-                 <small id="voiceStatus">Ready (${escapeHtml(activeStt)})</small>`
-              : `<span class="badge badge-warn">key not set</span>
-                 <small>Set SARVAM_API_KEY or WISPR_API_KEY to enable voice transcription.</small>`
-          }
-        </div>
-
-        <div class="chips">
-          <button type="button" class="chip" data-text="Did I pay Rahul 500?">Did I pay Rahul 500?</button>
-          <button type="button" class="chip" data-text="Have I paid my electricity bill?">Electricity bill?</button>
-          <button type="button" class="chip" data-text="I paid Sunita 700 rupees today">Paid Sunita 700 today</button>
-          <button type="button" class="chip" data-text="I want to make a correction, I paid Sunita 500 not 700">Edit: Sunita 500 not 700</button>
-          <button type="button" class="chip" data-text="Delete my last payment">Delete last payment</button>
-          <button type="button" class="chip" data-text="I want to remove a payment">Remove a payment</button>
-          <button type="button" class="chip" data-text="Who all did I send money to today?">Who all today?</button>
-          <button type="button" class="chip" data-text="क्या मैंने राहुल को 500 दिए?">क्या मैंने राहुल को 500 दिए?</button>
-        </div>
-      </section>
-    </div>
-  </div>
-
-  <script>
-    const chatBox = document.getElementById('chatBox');
-    const simForm = document.getElementById('simForm');
-    const msgInput = document.getElementById('msgInput');
-    const langSelect = document.getElementById('langSelect');
-    const ttsModeSelect = document.getElementById('ttsModeSelect');
-    const sendBtn = document.getElementById('sendBtn');
-    const recordBtn = document.getElementById('recordBtn');
-    const audioFileInput = document.getElementById('audioFileInput');
-    const voiceStatus = document.getElementById('voiceStatus');
-
-    const BCP47_MAP = { hi: 'hi-IN', en: 'en-IN', mr: 'mr-IN', ml: 'ml-IN' };
-
-    function playReplyAudio(text, lang, audioBase64, audioMimeType) {
-      if (audioBase64) {
-        const audio = new Audio('data:' + (audioMimeType || 'audio/mpeg') + ';base64,' + audioBase64);
-        audio.play().catch(() => {});
-        return;
-      }
-      if ('speechSynthesis' in window && text) {
-        window.speechSynthesis.cancel();
-        const utter = new SpeechSynthesisUtterance(text);
-        utter.lang = BCP47_MAP[lang] || 'hi-IN';
-        window.speechSynthesis.speak(utter);
-      }
-    }
-
-    function appendMessage(text, sender, speechInfo) {
-      const div = document.createElement('div');
-      div.className = 'msg ' + (sender === 'user' ? 'msg-user' : 'msg-bot');
-      div.textContent = text;
-      if (sender === 'bot' && speechInfo && speechInfo.shouldSpeak) {
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.textContent = ' 🔊';
-        btn.title = 'Play voice reply';
-        btn.style.cssText = 'background:transparent;color:inherit;border:none;padding:0 4px;cursor:pointer;font-size:0.95rem;';
-        btn.addEventListener('click', () => {
-          playReplyAudio(text, speechInfo.lang, speechInfo.audioBase64, speechInfo.audioMimeType);
-        });
-        div.appendChild(btn);
-        playReplyAudio(text, speechInfo.lang, speechInfo.audioBase64, speechInfo.audioMimeType);
-      }
-      chatBox.appendChild(div);
-      chatBox.scrollTop = chatBox.scrollHeight;
-    }
-
-    async function sendMessage(text) {
-      if (!text.trim()) return;
-      appendMessage(text, 'user');
-      msgInput.value = '';
-      sendBtn.disabled = true;
-
-      const mode = ttsModeSelect ? ttsModeSelect.value : 'voice_only';
-      const shouldSpeak = mode === 'all';
-
-      try {
-        const res = await fetch('/api/simulate', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'Authorization': 'Bearer HK-DEMO01'
-          },
-          body: JSON.stringify({
-            text,
-            language: langSelect.value,
-            speak: shouldSpeak
-          })
-        });
-        const data = await res.json();
-        const replyText = data.reply || data.error || 'No response';
-        appendMessage(replyText, 'bot', {
-          shouldSpeak,
-          lang: data.language || langSelect.value,
-          audioBase64: data.audioBase64,
-          audioMimeType: data.audioMimeType
-        });
-      } catch (err) {
-        appendMessage('Error connecting to server.', 'bot');
-      } finally {
-        sendBtn.disabled = false;
-        msgInput.focus();
-      }
-    }
-
-    async function sendAudioBlob(blob, filename) {
-      appendMessage('[Voice note: ' + filename + ']', 'user');
-      if (voiceStatus) voiceStatus.textContent = 'Transcribing...';
-
-      const mode = ttsModeSelect ? ttsModeSelect.value : 'voice_only';
-      const shouldSpeak = mode !== 'none';
-
-      try {
-        const arrayBuf = await blob.arrayBuffer();
-        const bytes = new Uint8Array(arrayBuf);
-        let binary = '';
-        for (let i = 0; i < bytes.length; i++) {
-          binary += String.fromCharCode(bytes[i]);
-        }
-        const audioBase64 = btoa(binary);
-
-        const res = await fetch('/api/simulate-audio', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'Authorization': 'Bearer HK-DEMO01'
-          },
-          body: JSON.stringify({
-            audioBase64,
-            mimeType: blob.type || 'audio/ogg',
-            filename,
-            language: langSelect.value,
-            speak: shouldSpeak
-          })
-        });
-        const data = await res.json();
-        if (data.transcript) {
-          appendMessage('Transcript: "' + data.transcript + '"', 'user');
-        }
-        const replyText = data.reply || data.error || 'No response';
-        appendMessage(replyText, 'bot', {
-          shouldSpeak,
-          lang: data.language || langSelect.value,
-          audioBase64: data.audioBase64,
-          audioMimeType: data.audioMimeType
-        });
-      } catch (err) {
-        appendMessage('Error sending voice note.', 'bot');
-      } finally {
-        if (voiceStatus) voiceStatus.textContent = 'Ready';
-      }
-    }
-
-    if (audioFileInput) {
-      audioFileInput.addEventListener('change', (e) => {
-        const file = e.target.files && e.target.files[0];
-        if (file) {
-          sendAudioBlob(file, file.name);
-          audioFileInput.value = '';
-        }
-      });
-    }
-
-    if (recordBtn) {
-      let mediaRecorder = null;
-      let chunks = [];
-      recordBtn.addEventListener('click', async () => {
-        if (mediaRecorder && mediaRecorder.state === 'recording') {
-          mediaRecorder.stop();
-          recordBtn.textContent = 'Record Voice';
-          return;
-        }
-        try {
-          const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-          mediaRecorder = new MediaRecorder(stream);
-          chunks = [];
-          mediaRecorder.ondataavailable = (e) => {
-            if (e.data.size > 0) chunks.push(e.data);
-          };
-          mediaRecorder.onstop = () => {
-            stream.getTracks().forEach((t) => t.stop());
-            const blob = new Blob(chunks, { type: mediaRecorder.mimeType || 'audio/webm' });
-            sendAudioBlob(blob, 'recorded-voice.webm');
-          };
-          mediaRecorder.start();
-          recordBtn.textContent = 'Stop Recording';
-          if (voiceStatus) voiceStatus.textContent = 'Recording...';
-        } catch (err) {
-          if (voiceStatus) voiceStatus.textContent = 'Microphone access denied';
-        }
-      });
-    }
-
-    simForm.addEventListener('submit', (e) => {
-      e.preventDefault();
-      sendMessage(msgInput.value);
-    });
-
-    document.querySelectorAll('.chip').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        sendMessage(btn.getAttribute('data-text') || '');
-      });
-    });
-  </script>
-</body>
-</html>`;
 }
 
 function extractBearerToken(req: Request): string {
@@ -588,8 +54,34 @@ function mapPaymentSource(source: string): 'sms' | 'whatsapp' | 'app' {
 export function registerWebRoutes(app: Express): void {
   app.get('/', (_req: Request, res: Response) => {
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
-    res.send(renderHomePage());
+    res.send(renderLandingPage());
   });
+
+  app.get('/demo', (_req: Request, res: Response) => {
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.send(renderDemoPage());
+  });
+
+  app.get('/api/config', (_req: Request, res: Response) => {
+    res.json({
+      whatsappBotNumber: config.whatsappBotNumber,
+    });
+  });
+
+  const serveApk = (_req: Request, res: Response) => {
+    const apkPath = process.env.APK_PATH
+      ? path.resolve(process.env.APK_PATH)
+      : path.resolve(process.cwd(), 'android/app/release/app-release.apk');
+    if (!fs.existsSync(apkPath)) {
+      res.status(404).json({ error: 'APK file not found on server' });
+      return;
+    }
+    res.setHeader('Content-Type', 'application/vnd.android.package-archive');
+    res.download(apkPath, 'hisaab-kitaab.apk');
+  };
+
+  app.get('/download/hisaab-kitaab.apk', serveApk);
+  app.get('/apk', serveApk);
 
   app.get('/pair', (req: Request, res: Response) => {
     const rawCode = typeof req.query.code === 'string' ? req.query.code.trim().toUpperCase() : '';

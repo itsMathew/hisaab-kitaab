@@ -6,6 +6,7 @@ import {
   downloadWhatsappMedia,
   sendWhatsappAudioMessage,
   sendWhatsappTextMessage,
+  sendWhatsappTypingIndicator,
   uploadWhatsappMedia,
   verifyWebhookSignature,
 } from './cloudApi';
@@ -16,6 +17,7 @@ export interface RequestWithRawBody extends Request {
 }
 
 interface WhatsappWebhookMessage {
+  id?: string;
   from?: string;
   type?: string;
   text?: { body?: string };
@@ -37,6 +39,7 @@ export async function processWebhookPayload(
   deps?: {
     downloadMedia?: typeof downloadWhatsappMedia;
     sendText?: typeof sendWhatsappTextMessage;
+    sendTyping?: typeof sendWhatsappTypingIndicator;
     uploadMedia?: typeof uploadWhatsappMedia;
     sendAudio?: typeof sendWhatsappAudioMessage;
     synthesizeTts?: (input: { text: string; language: Language }) => Promise<{
@@ -47,6 +50,7 @@ export async function processWebhookPayload(
 ): Promise<Array<{ to: string; reply: string; voiceSent?: boolean }>> {
   const downloadFn = deps?.downloadMedia ?? downloadWhatsappMedia;
   const sendFn = deps?.sendText ?? sendWhatsappTextMessage;
+  const typingFn = deps?.sendTyping ?? sendWhatsappTypingIndicator;
   const uploadFn = deps?.uploadMedia ?? uploadWhatsappMedia;
   const sendAudioFn = deps?.sendAudio ?? sendWhatsappAudioMessage;
   const ttsFn =
@@ -66,6 +70,10 @@ export async function processWebhookPayload(
         let extraMessages: string[] = [];
         let replyLanguage: Language = 'hi';
         const isVoiceMessage = msg.type === 'audio' && Boolean(msg.audio?.id);
+
+        if (msg.id && ((msg.type === 'text' && msg.text?.body) || isVoiceMessage)) {
+          void typingFn(msg.id).catch(() => false);
+        }
 
         if (msg.type === 'text' && msg.text?.body) {
           const result = await handleIncomingTextMessage({

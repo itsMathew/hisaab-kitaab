@@ -93,6 +93,37 @@ export async function sendWhatsappTextMessage(
   return true;
 }
 
+export async function sendWhatsappTypingIndicator(
+  messageId: string,
+  options?: { token?: string; phoneNumberId?: string; fetchFn?: typeof fetch }
+): Promise<boolean> {
+  const token = (options?.token ?? config.whatsappToken).trim();
+  const phoneNumberId = (options?.phoneNumberId ?? config.whatsappPhoneNumberId).trim();
+  if (!token || !phoneNumberId || !messageId.trim()) {
+    return false;
+  }
+  const fetchFn = options?.fetchFn ?? fetch;
+
+  try {
+    const res = await fetchFn(`${GRAPH_API_BASE}/${encodeURIComponent(phoneNumberId)}/messages`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        messaging_product: 'whatsapp',
+        status: 'read',
+        message_id: messageId,
+        typing_indicator: { type: 'text' },
+      }),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
 export async function uploadWhatsappMedia(
   buffer: Buffer,
   mimeType: string,

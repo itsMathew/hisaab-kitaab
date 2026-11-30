@@ -88,6 +88,21 @@ object HisaabApiClient {
         }
     }
 
+    fun fetchBotWhatsappNumber(serverUrl: String): Result<String> = runCatching {
+        val base = checkUrl(serverUrl)
+        val req = Request.Builder()
+            .url("$base/api/config")
+            .get()
+            .build()
+        client.newCall(req).execute().use { res ->
+            val raw = res.body?.string().orEmpty()
+            if (!res.isSuccessful) throw IllegalStateException("HTTP ${res.code}")
+            val json = JSONObject(raw)
+            val digits = json.optString("whatsappBotNumber").filter { it.isDigit() }
+            digits.ifBlank { throw IllegalStateException("Missing whatsappBotNumber") }
+        }
+    }
+
     fun simulateText(
         serverUrl: String,
         pairingCode: String,

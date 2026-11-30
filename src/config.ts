@@ -1,6 +1,6 @@
 import 'dotenv/config';
 
-export type SttProviderOption = 'sarvam' | 'wispr' | 'none' | '';
+export type SttProviderOption = 'sarvam' | 'none' | '';
 export type TtsModeOption = 'voice_only' | 'all' | 'none';
 
 export interface AppConfig {
@@ -8,10 +8,10 @@ export interface AppConfig {
   dbPath: string;
   whatsappToken: string;
   whatsappPhoneNumberId: string;
+  whatsappBotNumber: string;
   verifyToken: string;
   appSecret: string;
   sarvamApiKey: string;
-  wisprApiKey: string;
   sttProvider: SttProviderOption;
   ttsMode: TtsModeOption;
   llmApiKey: string;
@@ -33,7 +33,7 @@ function readEnv(key: string, fallback = ''): string {
 
 function readSttProvider(): SttProviderOption {
   const val = readEnv('STT_PROVIDER').toLowerCase();
-  if (val === 'sarvam' || val === 'wispr' || val === 'none') {
+  if (val === 'sarvam' || val === 'none') {
     return val;
   }
   return '';
@@ -47,15 +47,25 @@ function readTtsMode(): TtsModeOption {
   return 'voice_only';
 }
 
+// Single source of truth for the WhatsApp bot's public phone number (digits only, with country code).
+// Override at runtime via the WHATSAPP_BOT_NUMBER environment variable.
+export const DEFAULT_WHATSAPP_BOT_NUMBER = '15556369399';
+
+function normalizePhoneDigits(raw: string): string {
+  return raw.replace(/\D/g, '');
+}
+
 export const config: AppConfig = {
   port: Number(readEnv('PORT', '3000')) || 3000,
   dbPath: readEnv('DB_PATH', './data/hisaab.db'),
   whatsappToken: readEnv('WHATSAPP_TOKEN'),
   whatsappPhoneNumberId: readEnv('WHATSAPP_PHONE_NUMBER_ID'),
+  whatsappBotNumber:
+    normalizePhoneDigits(readEnv('WHATSAPP_BOT_NUMBER', DEFAULT_WHATSAPP_BOT_NUMBER)) ||
+    DEFAULT_WHATSAPP_BOT_NUMBER,
   verifyToken: readEnv('VERIFY_TOKEN'),
   appSecret: readEnv('APP_SECRET'),
   sarvamApiKey: readEnv('SARVAM_API_KEY'),
-  wisprApiKey: readEnv('WISPR_API_KEY'),
   sttProvider: readSttProvider(),
   ttsMode: readTtsMode(),
   llmApiKey: readEnv('LLM_API_KEY'),
@@ -96,13 +106,7 @@ export function getServiceStatuses(): ServiceStatus[] {
       name: 'Sarvam AI STT',
       envKey: 'SARVAM_API_KEY',
       value: config.sarvamApiKey,
-      description: 'Preferred speech-to-text & text-to-speech provider for Indian languages',
-    },
-    {
-      name: 'Wispr Flow STT',
-      envKey: 'WISPR_API_KEY',
-      value: config.wisprApiKey,
-      description: 'Fallback speech-to-text provider for WhatsApp voice notes',
+      description: 'Speech-to-text & text-to-speech provider for Indian languages',
     },
     {
       name: 'Sarvam NLU Parser',

@@ -354,6 +354,16 @@ fun OnboardingScreen(
             5 -> {
                 var showWhatsappCode by remember { mutableStateOf(false) }
                 var showDebugServer by remember { mutableStateOf(false) }
+                var botWhatsappNumber by remember { mutableStateOf(BuildConfig.BOT_WHATSAPP_NUMBER) }
+
+                LaunchedEffect(step, serverUrl) {
+                    val fetched = withContext(Dispatchers.IO) {
+                        HisaabApiClient.fetchBotWhatsappNumber(serverUrl)
+                    }
+                    fetched.onSuccess { number ->
+                        botWhatsappNumber = number
+                    }
+                }
 
                 Text(
                     text = stringResource(R.string.onb_wa_title),
@@ -412,10 +422,10 @@ fun OnboardingScreen(
                     TextButton(
                         onClick = {
                             val waUri = Uri.parse(
-                                "whatsapp://send?phone=${BuildConfig.BOT_WHATSAPP_NUMBER}&text=pair"
+                                "whatsapp://send?phone=${botWhatsappNumber}&text=pair"
                             )
                             val webUri = Uri.parse(
-                                "https://wa.me/${BuildConfig.BOT_WHATSAPP_NUMBER}?text=pair"
+                                "https://wa.me/${botWhatsappNumber}?text=pair"
                             )
                             try {
                                 context.startActivity(
@@ -429,7 +439,7 @@ fun OnboardingScreen(
                                             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                                     )
                                 } catch (_: Exception) {
-                                    pairingError = "Could not open WhatsApp. Message +${BuildConfig.BOT_WHATSAPP_NUMBER} with \"pair\"."
+                                    pairingError = "Could not open WhatsApp. Message +${botWhatsappNumber} with \"pair\"."
                                 }
                             }
                         }
