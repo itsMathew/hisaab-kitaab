@@ -1,3 +1,4 @@
+import { config } from '../config';
 import {
   checkPayment,
   clearPendingAction,
@@ -54,6 +55,7 @@ export interface PendingSummary {
 export interface BotReply {
   reply: string;
   language: Language;
+  extraMessages?: string[];
   transcript?: string;
   sttProvider?: SttProviderName;
   detectedLanguage?: Language;
@@ -253,9 +255,11 @@ async function processIncomingTextMessage(
       };
     }
     const code = generateUserPairingCode(db, input.userId);
+    const pairUrl = `${config.publicUrl.replace(/\/+$/, '')}/pair?code=${encodeURIComponent(code)}`;
     resetSttFailures(db, input.userId);
     return {
-      reply: tpl.pairingCodeGenerated(code),
+      reply: tpl.pairingCodeGenerated(code, pairUrl),
+      extraMessages: [code],
       language: lang,
     };
   }

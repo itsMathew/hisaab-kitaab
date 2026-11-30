@@ -15,6 +15,7 @@ export interface AppConfig {
   sttProvider: SttProviderOption;
   ttsMode: TtsModeOption;
   llmApiKey: string;
+  publicUrl: string;
 }
 
 export interface ServiceStatus {
@@ -58,6 +59,11 @@ export const config: AppConfig = {
   sttProvider: readSttProvider(),
   ttsMode: readTtsMode(),
   llmApiKey: readEnv('LLM_API_KEY'),
+  publicUrl:
+    readEnv('PUBLIC_URL') ||
+    (readEnv('RAILWAY_PUBLIC_DOMAIN')
+      ? `https://${readEnv('RAILWAY_PUBLIC_DOMAIN')}`
+      : 'https://hisaab-kitaab-production-192da128.up.railway.app'),
 };
 
 export function getServiceStatuses(): ServiceStatus[] {

@@ -63,6 +63,7 @@ export async function processWebhookPayload(
         if (!from) continue;
 
         let botReplyText: string | null = null;
+        let extraMessages: string[] = [];
         let replyLanguage: Language = 'hi';
         const isVoiceMessage = msg.type === 'audio' && Boolean(msg.audio?.id);
 
@@ -72,6 +73,7 @@ export async function processWebhookPayload(
             text: msg.text.body,
           });
           botReplyText = result.reply;
+          extraMessages = result.extraMessages ?? [];
           replyLanguage = result.language;
         } else if (isVoiceMessage && msg.audio?.id) {
           try {
@@ -83,6 +85,7 @@ export async function processWebhookPayload(
               filename: 'whatsapp-voice.ogg',
             });
             botReplyText = result.reply;
+            extraMessages = result.extraMessages ?? [];
             replyLanguage = result.language;
           } catch (err) {
             console.warn(
@@ -95,6 +98,9 @@ export async function processWebhookPayload(
         if (botReplyText) {
           let voiceSent = false;
           await sendFn(from, botReplyText);
+          for (const extra of extraMessages) {
+            await sendFn(from, extra);
+          }
 
           const shouldSendVoice =
             config.ttsMode !== 'none' && (isVoiceMessage || config.ttsMode === 'all');

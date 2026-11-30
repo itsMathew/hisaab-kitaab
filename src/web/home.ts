@@ -591,6 +591,44 @@ export function registerWebRoutes(app: Express): void {
     res.send(renderHomePage());
   });
 
+  app.get('/pair', (req: Request, res: Response) => {
+    const rawCode = typeof req.query.code === 'string' ? req.query.code.trim().toUpperCase() : '';
+    const safeCode = /^HK-[A-Z0-9]{4,12}$/.test(rawCode) ? rawCode : '';
+    const deepLink = safeCode
+      ? `hisaab://pair?code=${encodeURIComponent(safeCode)}`
+      : 'hisaab://pair';
+
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.send(`<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Link Hisaab Kitaab Reader</title>
+  <style>
+    body { font-family: system-ui, sans-serif; background: #f6f8f6; color: #1b241b; display: grid; place-items: center; min-height: 100vh; margin: 0; padding: 20px; }
+    .card { background: #fff; border: 1px solid #dce3dc; border-radius: 16px; padding: 28px; max-width: 420px; width: 100%; text-align: center; box-shadow: 0 4px 16px rgba(0,0,0,0.06); }
+    h1 { color: #0f766e; margin: 0 0 10px 0; font-size: 1.5rem; }
+    .code { font-size: 1.8rem; font-weight: 700; letter-spacing: 2px; background: #e6f4f1; color: #134e4a; padding: 12px 16px; border-radius: 10px; margin: 16px 0; user-select: all; }
+    .btn { display: block; background: #0f766e; color: #fff; text-decoration: none; font-size: 1.15rem; font-weight: 600; padding: 14px 20px; border-radius: 10px; margin-top: 16px; }
+    p { color: #4b5563; line-height: 1.5; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>Hisaab Kitaab Reader</h1>
+    <p>Tap below to open the app and link your WhatsApp automatically.</p>
+    ${safeCode ? `<div class="code">${escapeHtml(safeCode)}</div>` : ''}
+    <a class="btn" href="${escapeHtml(deepLink)}">Open Hisaab Kitaab Reader</a>
+    <p style="font-size:0.9rem;margin-top:16px;">If the app doesn't open automatically, copy the code above and paste it into the app.</p>
+  </div>
+  <script>
+    setTimeout(function () { window.location.href = ${JSON.stringify(deepLink)}; }, 150);
+  </script>
+</body>
+</html>`);
+  });
+
   app.post('/api/pair/validate', (req: Request, res: Response) => {
     const body = req.body as { code?: unknown };
     const rawCode =

@@ -78,7 +78,7 @@ export interface ReplyTemplates {
   breakdown(items: BreakdownItem[], grandTotal: number, dateLabel?: DateLabel | null): string;
   multiplePayees(payees: string[]): string;
   languageChanged(target: Language): string;
-  pairingCodeGenerated(code: string): string;
+  pairingCodeGenerated(code: string, pairUrl?: string): string;
   greeting(): string;
   unclearInput(): string;
   unclearSuggestText(): string;
@@ -167,8 +167,9 @@ const enTemplates: ReplyTemplates = {
     };
     return `Okay, I will reply in ${names[target]}.`;
   },
-  pairingCodeGenerated(code) {
-    return `Your pairing code is: ${code}\nEnter this in the Hisaab Kitaab Reader app to link your phone.`;
+  pairingCodeGenerated(code, pairUrl) {
+    const linkLine = pairUrl ? `\nTap to link automatically: ${pairUrl}` : '';
+    return `Your pairing code is: ${code}${linkLine}\n(Or copy the code from the next message into Hisaab Kitaab Reader.)`;
   },
   greeting() {
     return 'Namaste! Ask me about your payments or tell me about a cash expense.';
@@ -266,8 +267,9 @@ const hiTemplates: ReplyTemplates = {
     };
     return `ठीक है, अब मैं ${names[target]} में जवाब दूँगा।`;
   },
-  pairingCodeGenerated(code) {
-    return `आपका पेयरिंग कोड है: ${code}\nअपना फ़ोन जोड़ने के लिए इसे Hisaab Kitaab Reader ऐप में डालें।`;
+  pairingCodeGenerated(code, pairUrl) {
+    const linkLine = pairUrl ? `\nलिंक करने के लिए यहाँ टैप करें: ${pairUrl}` : '';
+    return `आपका पेयरिंग कोड है: ${code}${linkLine}\n(या अगले संदेश से कोड कॉपी करके ऐप में डालें।)`;
   },
   greeting() {
     return 'नमस्ते! मुझसे अपने भुगतान के बारे में पूछें या नकद खर्च लिखवाएं।';
@@ -365,8 +367,9 @@ const mrTemplates: ReplyTemplates = {
     };
     return `ठीक आहे, आता मी ${names[target]} मध्ये उत्तर देईन.`;
   },
-  pairingCodeGenerated(code) {
-    return `तुमचा पेअरिंग कोड आहे: ${code}\nफोन जोडण्यासाठी हा कोड Hisaab Kitaab Reader अ‍ॅपमध्ये टाका.`;
+  pairingCodeGenerated(code, pairUrl) {
+    const linkLine = pairUrl ? `\nलिंक करण्यासाठी येथे टॅप करा: ${pairUrl}` : '';
+    return `तुमचा पेअरिंग कोड आहे: ${code}${linkLine}\n(किंवा पुढच्या मेसेजमधून कोड कॉपी करून अ‍ॅपमध्ये टाका.)`;
   },
   greeting() {
     return 'नमस्कार! मला तुमच्या पेमेंटबद्दल विचारा किंवा रोख खर्च नोंदवा.';
@@ -464,8 +467,9 @@ const mlTemplates: ReplyTemplates = {
     };
     return `ശരി, ഇനി ഞാൻ ${names[target]}-ൽ മറുപടി നൽകാം.`;
   },
-  pairingCodeGenerated(code) {
-    return `നിങ്ങളുടെ പെയറിംഗ് കോഡ്: ${code}\nഫോൺ ലിങ്ക് ചെയ്യാൻ ഇത് Hisaab Kitaab Reader ആപ്പിൽ നൽകുക.`;
+  pairingCodeGenerated(code, pairUrl) {
+    const linkLine = pairUrl ? `\nലിങ്ക് ചെയ്യാൻ ഇവിടെ ടാപ്പ് ചെയ്യുക: ${pairUrl}` : '';
+    return `നിങ്ങളുടെ പെയറിംഗ് കോഡ്: ${code}${linkLine}\n(അല്ലെങ്കിൽ അടുത്ത സന്ദേശത്തിൽ നിന്ന് കോഡ് കോപ്പി ചെയ്ത് ആപ്പിൽ നൽകുക.)`;
   },
   greeting() {
     return 'നമസ്കാരം! നിങ്ങളുടെ പേയ്മെന്റുകളെക്കുറിച്ച് ചോദിക്കൂ അല്ലെങ്കിൽ പണം ചെലവ് രേഖപ്പെടുത്തൂ.';

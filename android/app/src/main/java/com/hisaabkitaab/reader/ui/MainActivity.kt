@@ -1,5 +1,6 @@
 package com.hisaabkitaab.reader.ui
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivityResultRegistryOwner
@@ -31,6 +32,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import com.hisaabkitaab.reader.R
 import com.hisaabkitaab.reader.data.SecurePrefs
+import com.hisaabkitaab.reader.net.HisaabApiClient
 import com.hisaabkitaab.reader.ui.screens.HomeScreen
 import com.hisaabkitaab.reader.ui.screens.LedgerScreen
 import com.hisaabkitaab.reader.ui.screens.OnboardingScreen
@@ -43,8 +45,19 @@ import com.hisaabkitaab.reader.ui.theme.HisaabColors
 import com.hisaabkitaab.reader.ui.theme.HisaabTheme
 
 class MainActivity : ComponentActivity() {
+    private var deepLinkCodeState = mutableStateOf<String?>(null)
+
+    private fun extractPairingCode(intent: Intent?): String? {
+        val data = intent?.data ?: return null
+        if (data.scheme == "hisaab" && data.host == "pair") {
+            return data.getQueryParameter("code")?.trim()?.uppercase()?.takeIf { it.isNotEmpty() }
+        }
+        return null
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        deepLinkCodeState.value = extractPairingCode(intent)
         setContent {
             val baseContext = LocalContext.current
             val prefs = remember { SecurePrefs(baseContext) }
@@ -61,10 +74,20 @@ class MainActivity : ComponentActivity() {
                 HisaabTheme {
                     HisaabAppRoot(
                         prefs = prefs,
+                        deepLinkCode = deepLinkCodeState.value,
+                        onDeepLinkHandled = { deepLinkCodeState.value = null },
                         onLanguageChanged = { currentLanguage = it }
                     )
                 }
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        extractPairingCode(intent)?.let { code ->
+            deepLinkCodeState.value = code
         }
     }
 }
@@ -78,9 +101,32 @@ private enum class MainTab {
 @Composable
 private fun HisaabAppRoot(
     prefs: SecurePrefs,
+    deepLinkCode: String?,
+    onDeepLinkHandled: () -> Unit,
     onLanguageChanged: (String) -> Unit
 ) {
     val navController = rememberNavController()
+    val rootContext = LocalContext.current
+
+    LaunchedEffect(deepLinkCode) {
+        val code = deepLinkCode ?: return@LaunchedEffect
+        val res = withContext(Dispatchers.IO) {
+            HisaabApiClient.validatePairingCode(prefs.serverUrl, code)
+        }
+        res.onSuccess { userId ->
+            prefs.pairingCode = code
+            prefs.whatsappNumber = userId
+            prefs.setupComplete = true
+            withContext(Dispatchers.IO) {
+                val uploaded = UploadWorker.uploadAllPending(rootContext)
+                if (!uploaded) UploadWorker.enqueue(rootContext)
+            }
+            navController.navigate("main") {
+                popUpTo(0) { inclusive = true }
+            }
+        }
+        onDeepLinkHandled()
+    }
 
     NavHost(navController = navController, startDestination = "splash") {
         composable("splash") {
