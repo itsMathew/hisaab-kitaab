@@ -365,6 +365,15 @@ fun OnboardingScreen(
                 )
 
                 Button(
+                    onClick = { showWhatsappCode = !showWhatsappCode },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(HisaabDimens.MinTapTarget)
+                ) {
+                    Text(stringResource(R.string.onb_wa_open), fontSize = 18.sp)
+                }
+
+                OutlinedButton(
                     enabled = !validating,
                     onClick = {
                         validating = true
@@ -374,18 +383,19 @@ fun OnboardingScreen(
                                 HisaabApiClient.quickStart(serverUrl, prefs.language, demo = true)
                             }
                             validating = false
+                            prefs.serverUrl = serverUrl
                             res.onSuccess { (code, userId) ->
-                                prefs.serverUrl = serverUrl
                                 prefs.pairingCode = code
                                 prefs.whatsappNumber = userId
-                                CoroutineScope(Dispatchers.IO).launch {
-                                    val uploaded = UploadWorker.uploadAllPending(context)
-                                    if (!uploaded) UploadWorker.enqueue(context)
-                                }
-                                goToStep(6)
-                            }.onFailure { err ->
-                                pairingError = err.message ?: context.getString(R.string.err_request_failed)
+                            }.onFailure {
+                                if (prefs.pairingCode.isBlank()) prefs.pairingCode = "HK-DEMO01"
+                                if (prefs.whatsappNumber.isBlank()) prefs.whatsappNumber = "simulator-user"
                             }
+                            scope.launch(Dispatchers.IO) {
+                                val uploaded = UploadWorker.uploadAllPending(context)
+                                if (!uploaded) UploadWorker.enqueue(context)
+                            }
+                            goToStep(6)
                         }
                     },
                     modifier = Modifier
@@ -393,19 +403,10 @@ fun OnboardingScreen(
                         .height(HisaabDimens.MinTapTarget)
                 ) {
                     if (validating && !showWhatsappCode) {
-                        CircularProgressIndicator(color = HisaabColors.OnAccent)
+                        CircularProgressIndicator(color = HisaabColors.Accent)
                     } else {
-                        Text(stringResource(R.string.next), fontSize = 20.sp)
+                        Text(stringResource(R.string.skip_for_now), fontSize = 18.sp)
                     }
-                }
-
-                OutlinedButton(
-                    onClick = { showWhatsappCode = !showWhatsappCode },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(HisaabDimens.MinTapTarget)
-                ) {
-                    Text(stringResource(R.string.onb_wa_open), fontSize = 18.sp)
                 }
 
                 if (showWhatsappCode) {
